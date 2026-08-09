@@ -1,0 +1,452 @@
+{
+  "$comment": [
+    "One bank-account taxonomy, stored eight different ways.",
+    "All eight must produce `expected`, except for the fields listed in `expectedOverrides`.",
+    "Shorthand: `properties` are name arrays here; a real bundle uses PropertyDef dicts",
+    "({name, type, nullable, ...}). Types are omitted because they are irrelevant to",
+    "abstraction discovery.",
+    "See README.md for what this is and why it exists."
+  ],
+
+  "expected": {
+    "abstractClasses": [
+      {
+        "conceptualClass": "Account",
+        "subClasses": ["FinancialAccount", "InsuranceAccount"],
+        "abstract": true,
+        "sharedProperties": [
+          { "name": "accountId", "coverage": 1.0 },
+          { "name": "name", "coverage": 1.0 },
+          { "name": "description", "coverage": 1.0 },
+          { "name": "balance", "coverage": 1.0 }
+        ],
+        "partialProperties": [
+          { "name": "routingNumber", "presentOn": ["MortgageAccount", "CheckingAccount", "SavingsAccount"], "coverage": 0.75 },
+          { "name": "principal", "presentOn": ["MortgageAccount"], "coverage": 0.25 },
+          { "name": "termMonths", "presentOn": ["MortgageAccount"], "coverage": 0.25 },
+          { "name": "monthlyPayment", "presentOn": ["MortgageAccount"], "coverage": 0.25 },
+          { "name": "overdraftLimit", "presentOn": ["CheckingAccount"], "coverage": 0.25 },
+          { "name": "apy", "presentOn": ["SavingsAccount"], "coverage": 0.25 },
+          { "name": "premium", "presentOn": ["InsuranceAccount"], "coverage": 0.25 },
+          { "name": "policyNumber", "presentOn": ["InsuranceAccount"], "coverage": 0.25 }
+        ],
+        "evidence": {
+          "headNoun": "Account",
+          "sharedRelationshipTargets": ["Customer", "Transaction"],
+          "suppressedBoilerplate": ["createdAt", "updatedAt"]
+        }
+      },
+      {
+        "conceptualClass": "FinancialAccount",
+        "subClasses": ["MortgageAccount", "CheckingAccount", "SavingsAccount"],
+        "abstract": true,
+        "synthesized": true,
+        "$comment": "Always synthesized — no encoding has a financial_account table. This is the class the over-aggressive suppression rule used to lose; see README.",
+        "sharedProperties": [
+          { "name": "accountId", "coverage": 1.0 },
+          { "name": "name", "coverage": 1.0 },
+          { "name": "description", "coverage": 1.0 },
+          { "name": "balance", "coverage": 1.0 },
+          { "name": "routingNumber", "coverage": 1.0 }
+        ],
+        "partialProperties": [
+          { "name": "principal", "presentOn": ["MortgageAccount"], "coverage": 0.333 },
+          { "name": "termMonths", "presentOn": ["MortgageAccount"], "coverage": 0.333 },
+          { "name": "monthlyPayment", "presentOn": ["MortgageAccount"], "coverage": 0.333 },
+          { "name": "overdraftLimit", "presentOn": ["CheckingAccount"], "coverage": 0.333 },
+          { "name": "apy", "presentOn": ["SavingsAccount"], "coverage": 0.333 }
+        ],
+        "disjoint": null,
+        "complete": null,
+        "evidence": {
+          "headNoun": "Account",
+          "distinguishingProperty": "routingNumber",
+          "suppressedBoilerplate": ["createdAt", "updatedAt"]
+        }
+      }
+    ],
+    "subClassOf": [
+      { "subClass": "FinancialAccount", "superClass": "Account" },
+      { "subClass": "InsuranceAccount", "superClass": "Account" },
+      { "subClass": "MortgageAccount", "superClass": "FinancialAccount" },
+      { "subClass": "CheckingAccount", "superClass": "FinancialAccount" },
+      { "subClass": "SavingsAccount", "superClass": "FinancialAccount" }
+    ]
+  },
+
+  "sharedEntities": {
+    "$comment": "Present in every encoding. They carry createdAt/updatedAt so those read as schema-wide boilerplate and get suppressed, and they give the accounts a common relationship target.",
+    "Customer": ["customerId", "fullName", "email", "createdAt", "updatedAt"],
+    "Transaction": ["transactionId", "amount", "postedAt", "createdAt", "updatedAt"]
+  },
+
+  "sharedRelationships": [
+    { "type": "HAS_CUSTOMER", "fromEntity": "<each account entity>", "toEntity": "Customer" },
+    { "type": "HAS_TRANSACTION", "fromEntity": "<each account entity>", "toEntity": "Transaction" }
+  ],
+
+  "encodings": {
+
+    "1-sql-single-table": {
+      "description": "One `accounts` table; an `account_type` column says which kind. No parent entity in the input — Account is discovered.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "MortgageAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "principal", "termMonths", "monthlyPayment", "createdAt", "updatedAt"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "overdraftLimit", "createdAt", "updatedAt"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "apy", "createdAt", "updatedAt"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "name", "description", "balance", "premium", "policyNumber", "createdAt", "updatedAt"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "MortgageAccount": { "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "mortgage" },
+              "CheckingAccount": { "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "checking" },
+              "SavingsAccount": { "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "savings" },
+              "InsuranceAccount": { "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "insurance" }
+            }
+          }
+        },
+        "discriminators": [
+          { "container": "accounts", "field": "account_type", "values": ["mortgage", "checking", "savings", "insurance"], "parentEntity": null }
+        ],
+        "keyContainment": []
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": false,
+          "$comment": "The unfiltered `accounts` table IS every account, so Account is realized, not invented.",
+          "realizations": [
+            { "entity": "MortgageAccount", "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "mortgage" },
+            { "entity": "CheckingAccount", "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "checking" },
+            { "entity": "SavingsAccount", "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "savings" },
+            { "entity": "InsuranceAccount", "style": "LABEL", "table": "accounts", "typeField": "account_type", "typeValue": "insurance" }
+          ],
+          "discriminator": { "entity": null, "container": "accounts", "field": "account_type", "values": ["mortgage", "checking", "savings", "insurance"] },
+          "disjoint": true,
+          "complete": true,
+          "$comment2": "Structurally guaranteed: one row carries exactly one discriminator value, and every row carries one."
+        }
+      }
+    },
+
+    "2-sql-class-table": {
+      "description": "An `account` parent table holding the common columns, plus four subtype tables whose PK is also an FK to it. No discriminator.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "Account", "properties": ["accountId", "name", "description", "balance", "createdAt", "updatedAt"] },
+              { "name": "MortgageAccount", "properties": ["accountId", "routingNumber", "principal", "termMonths", "monthlyPayment"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "routingNumber", "overdraftLimit"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "routingNumber", "apy"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "premium", "policyNumber"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "Account": { "style": "COLLECTION", "table": "account" },
+              "MortgageAccount": { "style": "COLLECTION", "table": "mortgage_account" },
+              "CheckingAccount": { "style": "COLLECTION", "table": "checking_account" },
+              "SavingsAccount": { "style": "COLLECTION", "table": "savings_account" },
+              "InsuranceAccount": { "style": "COLLECTION", "table": "insurance_account" }
+            }
+          }
+        },
+        "discriminators": [],
+        "keyContainment": [
+          { "child": "MortgageAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "CheckingAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "SavingsAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "InsuranceAccount", "parent": "Account", "ratio": 1.0 },
+          { "$comment": "Overlap and coverage measurements supplied by the analyzer.", "parentKeysInMultipleChildren": 0, "parentKeysInNoChild": 0 }
+        ]
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": false,
+          "realizations": [{ "entity": "Account", "style": "COLLECTION", "table": "account" }],
+          "discriminator": null,
+          "disjoint": true,
+          "complete": true
+        }
+      }
+    },
+
+    "3-sql-concrete-table": {
+      "description": "Four independent tables. Common columns copied into each. No parent table exists — Account must be invented.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "MortgageAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "principal", "termMonths", "monthlyPayment", "createdAt", "updatedAt"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "overdraftLimit", "createdAt", "updatedAt"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "apy", "createdAt", "updatedAt"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "name", "description", "balance", "premium", "policyNumber", "createdAt", "updatedAt"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "MortgageAccount": { "style": "COLLECTION", "table": "mortgage_account" },
+              "CheckingAccount": { "style": "COLLECTION", "table": "checking_account" },
+              "SavingsAccount": { "style": "COLLECTION", "table": "savings_account" },
+              "InsuranceAccount": { "style": "COLLECTION", "table": "insurance_account" }
+            }
+          }
+        },
+        "discriminators": [],
+        "keyContainment": []
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": true,
+          "realizations": [
+            { "entity": "MortgageAccount", "style": "COLLECTION", "table": "mortgage_account" },
+            { "entity": "CheckingAccount", "style": "COLLECTION", "table": "checking_account" },
+            { "entity": "SavingsAccount", "style": "COLLECTION", "table": "savings_account" },
+            { "entity": "InsuranceAccount", "style": "COLLECTION", "table": "insurance_account" }
+          ],
+          "discriminator": null,
+          "disjoint": null,
+          "complete": null,
+          "$comment": "Separate key spaces — nothing to measure. Must be null, never false."
+        }
+      }
+    },
+
+    "4-arango-discriminated-collection": {
+      "description": "Arango twin of #1. One `accounts` collection; a `type` field says which kind.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "MortgageAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "principal", "termMonths", "monthlyPayment", "createdAt", "updatedAt"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "overdraftLimit", "createdAt", "updatedAt"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "apy", "createdAt", "updatedAt"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "name", "description", "balance", "premium", "policyNumber", "createdAt", "updatedAt"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "MortgageAccount": { "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "mortgage" },
+              "CheckingAccount": { "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "checking" },
+              "SavingsAccount": { "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "savings" },
+              "InsuranceAccount": { "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "insurance" }
+            }
+          }
+        },
+        "discriminators": [
+          { "container": "accounts", "field": "type", "values": ["mortgage", "checking", "savings", "insurance"], "parentEntity": null }
+        ],
+        "keyContainment": []
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": false,
+          "realizations": [
+            { "entity": "MortgageAccount", "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "mortgage" },
+            { "entity": "CheckingAccount", "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "checking" },
+            { "entity": "SavingsAccount", "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "savings" },
+            { "entity": "InsuranceAccount", "style": "LABEL", "collectionName": "accounts", "typeField": "type", "typeValue": "insurance" }
+          ],
+          "discriminator": { "entity": null, "container": "accounts", "field": "type", "values": ["mortgage", "checking", "savings", "insurance"] },
+          "disjoint": true,
+          "complete": true
+        }
+      }
+    },
+
+    "5-arango-sibling-collections": {
+      "description": "Arango twin of #3. Four separate collections, properties duplicated, no parent.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "MortgageAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "principal", "termMonths", "monthlyPayment", "createdAt", "updatedAt"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "overdraftLimit", "createdAt", "updatedAt"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "apy", "createdAt", "updatedAt"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "name", "description", "balance", "premium", "policyNumber", "createdAt", "updatedAt"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "MortgageAccount": { "style": "COLLECTION", "collectionName": "MortgageAccount" },
+              "CheckingAccount": { "style": "COLLECTION", "collectionName": "CheckingAccount" },
+              "SavingsAccount": { "style": "COLLECTION", "collectionName": "SavingsAccount" },
+              "InsuranceAccount": { "style": "COLLECTION", "collectionName": "InsuranceAccount" }
+            }
+          }
+        },
+        "discriminators": [],
+        "keyContainment": []
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": true,
+          "realizations": [
+            { "entity": "MortgageAccount", "style": "COLLECTION", "collectionName": "MortgageAccount" },
+            { "entity": "CheckingAccount", "style": "COLLECTION", "collectionName": "CheckingAccount" },
+            { "entity": "SavingsAccount", "style": "COLLECTION", "collectionName": "SavingsAccount" },
+            { "entity": "InsuranceAccount", "style": "COLLECTION", "collectionName": "InsuranceAccount" }
+          ],
+          "discriminator": null,
+          "disjoint": null,
+          "complete": null
+        }
+      }
+    },
+
+    "6-arango-key-subset": {
+      "description": "Arango twin of #2. An `accounts` collection plus four subtype collections whose `_key`s are subsets of its keys. No discriminator.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "Account", "properties": ["accountId", "name", "description", "balance", "createdAt", "updatedAt"] },
+              { "name": "MortgageAccount", "properties": ["accountId", "routingNumber", "principal", "termMonths", "monthlyPayment"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "routingNumber", "overdraftLimit"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "routingNumber", "apy"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "premium", "policyNumber"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "Account": { "style": "COLLECTION", "collectionName": "accounts" },
+              "MortgageAccount": { "style": "COLLECTION", "collectionName": "MortgageAccount" },
+              "CheckingAccount": { "style": "COLLECTION", "collectionName": "CheckingAccount" },
+              "SavingsAccount": { "style": "COLLECTION", "collectionName": "SavingsAccount" },
+              "InsuranceAccount": { "style": "COLLECTION", "collectionName": "InsuranceAccount" }
+            }
+          }
+        },
+        "discriminators": [],
+        "keyContainment": [
+          { "child": "MortgageAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "CheckingAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "SavingsAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "InsuranceAccount", "parent": "Account", "ratio": 1.0 },
+          { "parentKeysInMultipleChildren": 0, "parentKeysInNoChild": 0 }
+        ]
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": false,
+          "realizations": [{ "entity": "Account", "style": "COLLECTION", "collectionName": "accounts" }],
+          "discriminator": null,
+          "disjoint": true,
+          "complete": true
+        }
+      }
+    },
+
+    "7-sql-specialization": {
+      "description": "The ER categorization pattern: #2 plus an `account_type` discriminator on the parent table. The richest encoding — parent, discriminator, and subtype tables all present.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "Account", "properties": ["accountId", "name", "description", "balance", "accountType", "createdAt", "updatedAt"] },
+              { "name": "MortgageAccount", "properties": ["accountId", "routingNumber", "principal", "termMonths", "monthlyPayment"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "routingNumber", "overdraftLimit"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "routingNumber", "apy"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "premium", "policyNumber"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "Account": { "style": "COLLECTION", "table": "account" },
+              "MortgageAccount": { "style": "COLLECTION", "table": "mortgage_account" },
+              "CheckingAccount": { "style": "COLLECTION", "table": "checking_account" },
+              "SavingsAccount": { "style": "COLLECTION", "table": "savings_account" },
+              "InsuranceAccount": { "style": "COLLECTION", "table": "insurance_account" }
+            }
+          }
+        },
+        "discriminators": [
+          { "container": "account", "field": "account_type", "values": ["mortgage", "checking", "savings", "insurance"], "parentEntity": "Account" }
+        ],
+        "keyContainment": [
+          { "child": "MortgageAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "CheckingAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "SavingsAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "InsuranceAccount", "parent": "Account", "ratio": 1.0 },
+          { "parentKeysInMultipleChildren": 0, "parentKeysInNoChild": 0 }
+        ]
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": false,
+          "mechanism": "specialization",
+          "realizations": [{ "entity": "Account", "style": "COLLECTION", "table": "account" }],
+          "discriminator": { "entity": "Account", "container": "account", "field": "account_type", "values": ["mortgage", "checking", "savings", "insurance"] },
+          "disjoint": true,
+          "complete": true,
+          "evidenceExtra": { "unmatchedDiscriminatorValues": [], "unmatchedSubtypeEntities": [] }
+        },
+        "$criticalCheck": "FinancialAccount MUST still appear. The parent claims all four subtypes; if claiming excludes them from further search, the intermediate layer is lost and this encoding yields two levels while #3 yields three. Suppress only a candidate whose members exactly equal an existing parent's child set — {Mortgage, Checking, Savings} != {Mortgage, Checking, Savings, Insurance}, so it survives.",
+        "accountTypeProperty": "The `accountType` column itself must NOT appear in Account.sharedProperties — a discriminator is structure, not an attribute."
+      }
+    },
+
+    "8-arango-specialization": {
+      "description": "Arango twin of #7: #6 plus a `type` discriminator on the parent collection.",
+      "input": {
+        "bundle": {
+          "conceptualSchema": {
+            "entities": [
+              { "name": "Account", "properties": ["accountId", "name", "description", "balance", "type", "createdAt", "updatedAt"] },
+              { "name": "MortgageAccount", "properties": ["accountId", "routingNumber", "principal", "termMonths", "monthlyPayment"] },
+              { "name": "CheckingAccount", "properties": ["accountId", "routingNumber", "overdraftLimit"] },
+              { "name": "SavingsAccount", "properties": ["accountId", "routingNumber", "apy"] },
+              { "name": "InsuranceAccount", "properties": ["accountId", "premium", "policyNumber"] }
+            ]
+          },
+          "physicalMapping": {
+            "entities": {
+              "Account": { "style": "COLLECTION", "collectionName": "accounts" },
+              "MortgageAccount": { "style": "COLLECTION", "collectionName": "MortgageAccount" },
+              "CheckingAccount": { "style": "COLLECTION", "collectionName": "CheckingAccount" },
+              "SavingsAccount": { "style": "COLLECTION", "collectionName": "SavingsAccount" },
+              "InsuranceAccount": { "style": "COLLECTION", "collectionName": "InsuranceAccount" }
+            }
+          }
+        },
+        "discriminators": [
+          { "container": "accounts", "field": "type", "values": ["mortgage", "checking", "savings", "insurance"], "parentEntity": "Account" }
+        ],
+        "keyContainment": [
+          { "child": "MortgageAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "CheckingAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "SavingsAccount", "parent": "Account", "ratio": 1.0 },
+          { "child": "InsuranceAccount", "parent": "Account", "ratio": 1.0 },
+          { "parentKeysInMultipleChildren": 0, "parentKeysInNoChild": 0 }
+        ]
+      },
+      "expectedOverrides": {
+        "Account": {
+          "synthesized": false,
+          "mechanism": "specialization",
+          "realizations": [{ "entity": "Account", "style": "COLLECTION", "collectionName": "accounts" }],
+          "discriminator": { "entity": "Account", "container": "accounts", "field": "type", "values": ["mortgage", "checking", "savings", "insurance"] },
+          "disjoint": true,
+          "complete": true
+        }
+      }
+    }
+  },
+
+  "negativeFixture": {
+    "$comment": "Must produce NO abstraction. Three unrelated entities sharing only schema-wide boilerplate. If this yields a parent class, boilerplate suppression is broken and every schema will grow a spurious root.",
+    "bundle": {
+      "conceptualSchema": {
+        "entities": [
+          { "name": "Invoice", "properties": ["_key", "name", "createdAt", "invoiceTotal"] },
+          { "name": "Warehouse", "properties": ["_key", "name", "createdAt", "squareFeet"] },
+          { "name": "Employee", "properties": ["_key", "name", "createdAt", "hireDate"] }
+        ]
+      }
+    },
+    "expected": { "abstractClasses": [], "subClassOf": [] }
+  }
+}

@@ -1,0 +1,500 @@
+"""Orchestration: mechanisms 4.1–4.3, precedence, lattice assembly.
+
+The load-bearing trick for layout invariance is in ``_normalized_view``: a class-table layout
+stores common properties on the parent and differentia on the children, while a
+concrete-table layout duplicates the common ones into every child. Pushing an explicit
+parent's properties down into its children *before* running concept analysis makes the two
+layouts structurally identical, which is what lets eight physical encodings produce one
+conceptual answer.
+
+Boilerplate frequency must be measured on that normalized view, not on the raw bundle — see
+``normalize.boilerplate_properties``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from . import fca
+from .naming import distinguishing_name, head_noun, unique_name
+from .normalize import (
+    Schema,
+    boilerplate_properties,
+    load_schema,
+    normalize_field,
+    relationship_targets,
+)
+from .types import (
+    AbstractClass,
+    Discriminator,
+    KeyContainment,
+    Namer,
+    SpecializationMeasurement,
+    SubClassEdge,
+    TaxonomyOptions,
+    TaxonomyResult,
+)
+
+_MECHANISM_CONFIDENCE = {
+    "specialization": 0.90,
+    "discriminator": 0.80,
+    "shared_key": 0.75,
+    "sibling_abstraction": 0.50,
+}
+
+
+@dataclass
+class _Group:
+    """A candidate class plus the leaf entities it covers."""
+
+    name: str
+    extent: frozenset[str]
+    mechanism: str
+    parent_entity: str | None = None
+    container: str | None = None
+    discriminator: dict[str, Any] | None = None
+    intent: frozenset[str] = frozenset()
+    evidence: dict[str, Any] | None = None
+
+
+def _coerce(items: Any, cls: type) -> list[Any]:
+    out: list[Any] = []
+    for item in items or []:
+        if isinstance(item, cls):
+            out.append(item)
+        elif isinstance(item, dict):
+            try:
+                out.append(cls(**item))
+            except TypeError:
+                continue
+    return out
+
+
+def _match_entities_to_values(
+    values: list[str], candidates: list[str], explicit: dict[str, str]
+) -> tuple[dict[str, str], list[str], list[str]]:
+    """Map discriminator values onto entity names by normalized comparison."""
+
+    def norm(text: str) -> str:
+        return "".join(ch for ch in text.lower() if ch.isalnum())
+
+    mapping = dict(explicit)
+    by_norm = {norm(name): name for name in candidates}
+    for value in values:
+        if value in mapping:
+            continue
+        key = norm(value)
+        for cand_norm, cand in by_norm.items():
+            if cand_norm == key or cand_norm.startswith(key) or key.startswith(cand_norm):
+                mapping[value] = cand
+                break
+    unmatched_values = [v for v in values if v not in mapping]
+    matched = set(mapping.values())
+    unmatched_entities = [c for c in candidates if c not in matched]
+    return mapping, unmatched_values, unmatched_entities
+
+
+def _discriminator_groups(
+    schema: Schema, discriminators: list[Discriminator]
+) -> tuple[list[_Group], set[str]]:
+    groups: list[_Group] = []
+    discriminator_fields: set[str] = set()
+
+    for disc in discriminators:
+        discriminator_fields.add(disc.field)
+        pool = [n for n in schema.names() if n != disc.parent_entity]
+        mapping, unmatched_values, unmatched_entities = _match_entities_to_values(
+            disc.values, pool, disc.entities
+        )
+        members = frozenset(mapping.values())
+        if len(members) < 2:
+            continue
+        # Entities in the container that no discriminator value names, and values that name
+        # no entity, are both reported rather than silently dropped (SPEC §4.3).
+        unmatched_entities = [
+            n
+            for n in unmatched_entities
+            if n in schema.physical_entities
+            and schema.physical_entities[n].get(
+                "collectionName", schema.physical_entities[n].get("table")
+            )
+            == disc.container
+        ]
+        groups.append(
+            _Group(
+                name=disc.parent_entity or "",
+                extent=members,
+                mechanism="discriminator",
+                parent_entity=disc.parent_entity,
+                container=disc.container,
+                discriminator={
+                    "entity": disc.parent_entity,
+                    "container": disc.container,
+                    "field": disc.field,
+                    "values": list(disc.values),
+                },
+                evidence={
+                    "unmatchedDiscriminatorValues": unmatched_values,
+                    "unmatchedSubtypeEntities": unmatched_entities,
+                },
+            )
+        )
+    return groups, discriminator_fields
+
+
+def _shared_key_groups(containment: list[KeyContainment], threshold: float) -> list[_Group]:
+    by_parent: dict[str, set[str]] = {}
+    for item in containment:
+        if item.ratio is None or item.ratio < threshold:
+            continue
+        by_parent.setdefault(item.parent, set()).add(item.child)
+    return [
+        _Group(
+            name=parent,
+            extent=frozenset(children),
+            mechanism="shared_key",
+            parent_entity=parent,
+        )
+        for parent, children in sorted(by_parent.items())
+        if len(children) >= 2
+    ]
+
+
+def _merge_explicit(groups: list[_Group]) -> list[_Group]:
+    """Fold a discriminator and a shared-key group over the same parent into one.
+
+    When both fire they corroborate — that is the ER specialization pattern, and it is
+    reported as one result rather than two independent channels (SPEC §4.3).
+    """
+    merged: dict[tuple[str | None, frozenset[str]], _Group] = {}
+    for group in groups:
+        key = (group.parent_entity, group.extent)
+        if key not in merged:
+            merged[key] = group
+            continue
+        existing = merged[key]
+        combined = _Group(
+            name=existing.name or group.name,
+            extent=existing.extent,
+            mechanism="specialization",
+            parent_entity=existing.parent_entity or group.parent_entity,
+            container=existing.container or group.container,
+            discriminator=existing.discriminator or group.discriminator,
+            evidence={**(existing.evidence or {}), **(group.evidence or {})},
+        )
+        merged[key] = combined
+
+    # A discriminator group and a shared-key group over the same parent but discovered
+    # with different extents still corroborate if one contains the other.
+    out = list(merged.values())
+    for group in out:
+        if (
+            group.parent_entity
+            and group.discriminator
+            and group.mechanism == "discriminator"
+            and any(o is not group and o.parent_entity == group.parent_entity for o in out)
+        ):
+            group.mechanism = "specialization"
+    return out
+
+
+def _normalized_view(
+    schema: Schema, groups: list[_Group], discriminator_fields: set[str]
+) -> dict[str, frozenset[str]]:
+    """The layout-neutral view every later step works from.
+
+    Two normalizations, both required for layout invariance:
+
+    1. Push an explicit parent's properties down into its children, so class-table
+       inheritance (common columns on the parent) looks like concrete-table inheritance
+       (common columns duplicated).
+    2. Drop explicit parents from the object set — they are already placed as classes, and
+       leaving them in creates a spurious concept spanning a parent and its own children.
+    """
+    drop = {normalize_field(f) for f in discriminator_fields}
+    base = {
+        name: frozenset(p for p in props if normalize_field(p) not in drop)
+        for name, props in schema.entity_properties.items()
+    }
+
+    enriched = dict(base)
+    parents: set[str] = set()
+    for group in groups:
+        if not group.parent_entity:
+            continue
+        parents.add(group.parent_entity)
+        inherited = base.get(group.parent_entity, frozenset())
+        for member in group.extent:
+            if member in enriched:
+                enriched[member] = enriched[member] | inherited
+
+    return {name: props for name, props in enriched.items() if name not in parents}
+
+
+def discover_abstractions(
+    bundle: dict[str, Any],
+    *,
+    discriminators: list[Discriminator] | list[dict[str, Any]] | None = None,
+    key_containment: list[KeyContainment] | list[dict[str, Any]] | None = None,
+    measurements: list[SpecializationMeasurement] | list[dict[str, Any]] | None = None,
+    options: TaxonomyOptions | None = None,
+    namer: Namer | None = None,
+) -> TaxonomyResult:
+    """Find class abstractions in a conceptual schema bundle.
+
+    Pure function: no database access, no I/O, deterministic for a given input.
+    Output is *proposals* (SPEC §5.1) — every class and edge carries mechanism,
+    confidence, and evidence so a consumer can arbitrate or reject it.
+    """
+    options = options or TaxonomyOptions()
+    discs = _coerce(discriminators, Discriminator)
+    containment = _coerce(key_containment, KeyContainment)
+    measures = {m.parent: m for m in _coerce(measurements, SpecializationMeasurement)}
+
+    schema = load_schema(bundle)
+    disc_groups, discriminator_fields = _discriminator_groups(schema, discs)
+    explicit = _merge_explicit(disc_groups + _shared_key_groups(containment, 0.9))
+
+    # Normalize the layout first, *then* measure boilerplate against it — measuring on the
+    # raw bundle gives a different answer per encoding and breaks layout invariance.
+    normalized = _normalized_view(schema, explicit, discriminator_fields)
+    boilerplate = boilerplate_properties(normalized, options)
+    analysable = {name: props - boilerplate for name, props in normalized.items()}
+
+    claimed_extents = {g.extent for g in explicit}
+    candidates = [
+        c
+        for c in fca.concepts(
+            analysable,
+            min_extent=options.min_abstraction_extent,
+            min_intent=options.min_abstraction_intent,
+            max_concepts=options.max_concepts,
+        )
+        # Precedence (SPEC §6): drop a candidate ONLY when its extent exactly equals an
+        # existing parent's child set. Excluding claimed entities outright would lose every
+        # intermediate layer beneath an explicit parent.
+        if c.extent not in claimed_extents
+    ]
+
+    groups = list(explicit)
+    for concept in candidates:
+        groups.append(
+            _Group(
+                name="",
+                extent=concept.extent,
+                mechanism="sibling_abstraction",
+                intent=concept.intent,
+            )
+        )
+    groups.sort(key=lambda g: (-len(g.extent), sorted(g.extent)))
+
+    # Give every group its intent the same way, whatever mechanism produced it. Explicit
+    # groups arrive without one, and deriving theirs differently would let the physical
+    # layout leak back in through the placeholder names.
+    for group in groups:
+        present = [set(analysable[m]) for m in group.extent if m in analysable]
+        group.intent = frozenset(set.intersection(*present)) if present else frozenset()
+
+    return _assemble(groups, schema, analysable, boilerplate, measures, options, namer)
+
+
+def _assemble(
+    groups: list[_Group],
+    schema: Schema,
+    analysable: dict[str, frozenset[str]],
+    boilerplate: frozenset[str],
+    measures: dict[str, SpecializationMeasurement],
+    options: TaxonomyOptions,
+    namer: Namer | None,
+) -> TaxonomyResult:
+    targets = relationship_targets(schema)
+    taken = set(schema.names())
+    named: list[tuple[_Group, str]] = []
+
+    for group in groups:
+        if group.parent_entity:
+            named.append((group, group.parent_entity))
+            continue
+        members = sorted(group.extent)
+        head = head_noun(members, min_len=options.min_head_noun_len)
+        candidate = head
+        if candidate is None or candidate in taken:
+            parent_intent: frozenset[str] = frozenset()
+            for other, _ in named:
+                if group.extent < other.extent:
+                    parent_intent = other.intent or parent_intent
+            extra = schema.sort_properties(set(group.intent) - set(parent_intent))
+            candidate = distinguishing_name(head, extra)
+        if namer is not None:
+            proposed = namer(members, schema.sort_properties(group.intent), {"headNoun": head})
+            if isinstance(proposed, str) and proposed.strip():
+                candidate = proposed.strip()
+        final = unique_name(candidate, taken)
+        taken.add(final)
+        named.append((group, final))
+
+    name_by_extent = {group.extent: name for group, name in named}
+    classes: list[AbstractClass] = []
+    edges: list[SubClassEdge] = []
+
+    def smallest_container(extent: frozenset[str], *, strict_of: frozenset[str] | None = None):
+        best: tuple[_Group, str] | None = None
+        for group, name in named:
+            if strict_of is not None and not (strict_of < group.extent):
+                continue
+            if strict_of is None and not extent <= group.extent:
+                continue
+            if best is None or len(group.extent) < len(best[0].extent):
+                best = (group, name)
+        return best
+
+    for group, name in named:
+        parent = smallest_container(group.extent, strict_of=group.extent)
+        if parent is not None:
+            edges.append(
+                SubClassEdge(
+                    sub_class=name,
+                    super_class=parent[1],
+                    mechanism=group.mechanism,
+                    confidence=_MECHANISM_CONFIDENCE.get(group.mechanism, 0.5),
+                )
+            )
+
+    for entity in sorted(analysable):
+        holder = smallest_container(frozenset({entity}))
+        if holder is not None:
+            edges.append(
+                SubClassEdge(
+                    sub_class=entity,
+                    super_class=holder[1],
+                    mechanism=holder[0].mechanism,
+                    confidence=_MECHANISM_CONFIDENCE.get(holder[0].mechanism, 0.5),
+                )
+            )
+
+    for group, name in named:
+        direct = sorted(
+            {e.sub_class for e in edges if e.super_class == name},
+            key=lambda n: (n not in name_by_extent.values(), n),
+        )
+        members = sorted(group.extent)
+
+        # Uniform for every mechanism: what all members share in the normalized view.
+        # Deriving an explicit parent's shared set from its own columns instead would
+        # reintroduce the layout dependence normalization just removed.
+        shared_set = (
+            set.intersection(*[set(analysable[m]) for m in members if m in analysable])
+            if members
+            else set()
+        )
+
+        union: set[str] = set()
+        for member in members:
+            union |= set(analysable.get(member, frozenset()))
+        partial_names = schema.sort_properties(union - shared_set)
+
+        partial = []
+        for prop in partial_names:
+            present = [m for m in members if prop in analysable.get(m, frozenset())]
+            partial.append(
+                {
+                    "name": prop,
+                    "presentOn": present,
+                    "coverage": round(len(present) / len(members), 3) if members else 0.0,
+                }
+            )
+
+        if group.parent_entity and group.parent_entity in schema.physical_entities:
+            realizations = [
+                {"entity": group.parent_entity, **schema.physical_entities[group.parent_entity]}
+            ]
+        else:
+            realizations = [
+                {"entity": m, **schema.physical_entities.get(m, {})}
+                for m in members
+                if m in schema.physical_entities
+            ]
+
+        disjoint, complete, uncovered = _constraints(group, measures)
+        confidence, evidence = _score(group, members, targets, boilerplate, schema)
+
+        classes.append(
+            AbstractClass(
+                conceptual_class=name,
+                sub_classes=direct,
+                members=members,
+                shared_properties=[
+                    {"name": p, "coverage": 1.0} for p in schema.sort_properties(shared_set)
+                ],
+                partial_properties=partial,
+                realizations=realizations,
+                synthesized=group.parent_entity is None and group.container is None,
+                mechanism=group.mechanism,
+                confidence=confidence,
+                discriminator=group.discriminator,
+                disjoint=disjoint,
+                complete=complete,
+                uncovered_fraction=uncovered,
+                evidence=evidence,
+            )
+        )
+
+    edges.sort(key=lambda e: (e.super_class, e.sub_class))
+    return TaxonomyResult(
+        abstract_classes=classes,
+        subclass_edges=edges,
+        suppressed_boilerplate=sorted(boilerplate),
+    )
+
+
+def _constraints(
+    group: _Group, measures: dict[str, SpecializationMeasurement]
+) -> tuple[bool | None, bool | None, float | None]:
+    """Disjointness and completeness (SPEC §4.3.1). Never guess — ``None`` when unmeasured."""
+    if group.discriminator is not None and group.parent_entity is None:
+        # One container, one discriminator value per row: structurally guaranteed.
+        return True, True, None
+
+    measure = measures.get(group.parent_entity or "")
+    if measure is None:
+        return None, None, None
+
+    disjoint = (
+        None
+        if measure.parent_keys_in_multiple_children is None
+        else measure.parent_keys_in_multiple_children == 0
+    )
+    if measure.parent_keys_in_no_child is None:
+        return disjoint, None, None
+    complete = measure.parent_keys_in_no_child == 0
+    uncovered = None
+    if measure.parent_key_count:
+        uncovered = round(measure.parent_keys_in_no_child / measure.parent_key_count, 4)
+    return disjoint, complete, uncovered
+
+
+def _score(
+    group: _Group,
+    members: list[str],
+    targets: dict[str, set[str]],
+    boilerplate: frozenset[str],
+    schema: Schema,
+) -> tuple[float, dict[str, Any]]:
+    confidence = _MECHANISM_CONFIDENCE.get(group.mechanism, 0.5)
+    evidence: dict[str, Any] = dict(group.evidence or {})
+    evidence["suppressedBoilerplate"] = sorted(boilerplate)
+
+    head = head_noun(members)
+    if head:
+        evidence["headNoun"] = head
+        confidence += 0.15
+
+    member_targets = [targets.get(m, set()) for m in members]
+    if member_targets and all(member_targets):
+        shared_targets = set.intersection(*member_targets)
+        if shared_targets:
+            evidence["sharedRelationshipTargets"] = sorted(shared_targets)
+            confidence += 0.15
+
+    return round(min(confidence, 0.95), 3), evidence
