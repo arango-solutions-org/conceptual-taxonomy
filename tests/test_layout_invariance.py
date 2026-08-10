@@ -202,6 +202,46 @@ def test_constraints_never_guessed():
     assert top.disjoint is True and top.complete is True
 
 
+def test_no_contrast_schema_still_finds_the_taxonomy():
+    """Regression for the 0.1.0 bug: a schema that is *only* the taxonomy.
+
+    Every shared property sits on 100% of entities, so frequency cannot tell the shared
+    property core apart from audit boilerplate. 0.1.0 stripped it before concept analysis
+    and returned nothing at all.
+    """
+    fixture = DATA["noContrastFixture"]
+    expected = fixture["expected"]
+    result = discover_abstractions(fixture["bundle"])
+
+    assert len(result.abstract_classes) == expected["classes"]
+
+    top = next(ac for ac in result.abstract_classes if ac.members == expected["topMembers"])
+    assert [p["name"] for p in top.shared_properties] == expected["topShared"]
+    assert top.evidence.get("lowContrast") is expected["lowContrast"]
+
+    assert any(ac.members == expected["middleMembers"] for ac in result.abstract_classes)
+
+
+def test_no_contrast_still_separates_shared_from_partial():
+    """The aggregate-safety guarantee must survive the degenerate case."""
+    result = discover_abstractions(DATA["noContrastFixture"]["bundle"])
+    top = next(ac for ac in result.abstract_classes if len(ac.members) == 4)
+
+    assert "balance" in {p["name"] for p in top.shared_properties}
+    partial = {p["name"]: p for p in top.partial_properties}
+    assert partial["monthlyPayment"]["presentOn"] == ["MortgageAccount"]
+
+
+def test_low_contrast_lowers_confidence():
+    """A proposal made without contrast to judge against is worth less."""
+    with_contrast = _run(DATA["encodings"]["3-sql-concrete-table"])
+    without = discover_abstractions(DATA["noContrastFixture"]["bundle"])
+
+    top_with = next(ac for ac in with_contrast.abstract_classes if len(ac.members) == 4)
+    top_without = next(ac for ac in without.abstract_classes if len(ac.members) == 4)
+    assert top_without.confidence < top_with.confidence
+
+
 def test_negative_fixture_produces_nothing():
     """Entities sharing only schema-wide boilerplate must not grow a parent class."""
     result = discover_abstractions(DATA["negativeFixture"]["bundle"])

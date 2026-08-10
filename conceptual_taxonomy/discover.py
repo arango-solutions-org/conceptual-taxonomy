@@ -260,7 +260,11 @@ def discover_abstractions(
     # raw bundle gives a different answer per encoding and breaks layout invariance.
     normalized = _normalized_view(schema, explicit, discriminator_fields)
     boilerplate = boilerplate_properties(normalized, options)
-    analysable = {name: props - boilerplate for name, props in normalized.items()}
+    # Boilerplate is NOT removed here. In a schema that is mostly one taxonomy, the shared
+    # property core sits on every entity and is indistinguishable from audit columns by
+    # frequency alone — removing it deletes the evidence for the abstraction and the whole
+    # taxonomy silently disappears. Suppression is applied when reporting (see `_assemble`).
+    analysable = normalized
 
     claimed_extents = {g.extent for g in explicit}
     candidates = [
@@ -383,16 +387,26 @@ def _assemble(
         # Uniform for every mechanism: what all members share in the normalized view.
         # Deriving an explicit parent's shared set from its own columns instead would
         # reintroduce the layout dependence normalization just removed.
-        shared_set = (
+        full_intent = (
             set.intersection(*[set(analysable[m]) for m in members if m in analysable])
             if members
             else set()
         )
 
+        # Best-effort suppression: drop boilerplate from the reported shared set only while
+        # enough real properties remain. When the schema offers no contrast — every entity
+        # belongs to the taxonomy, so every shared property looks like boilerplate — report
+        # the honest intent and flag the ambiguity instead of reporting nothing.
+        trimmed = full_intent - boilerplate
+        low_contrast = len(trimmed) < options.min_abstraction_intent
+        shared_set = full_intent if low_contrast else trimmed
+
         union: set[str] = set()
         for member in members:
             union |= set(analysable.get(member, frozenset()))
-        partial_names = schema.sort_properties(union - shared_set)
+        # Subtract the *full* intent, so a suppressed boilerplate property does not reappear
+        # as a partial property carried by every member.
+        partial_names = schema.sort_properties(union - full_intent)
 
         partial = []
         for prop in partial_names:
@@ -418,6 +432,13 @@ def _assemble(
 
         disjoint, complete, uncovered = _constraints(group, measures)
         confidence, evidence = _score(group, members, targets, boilerplate, schema)
+        evidence["suppressedBoilerplate"] = sorted(full_intent & boilerplate - shared_set)
+        if low_contrast:
+            # Every shared property looked like boilerplate, so nothing could be suppressed.
+            # The abstraction is still proposed; the consumer should know the schema gave no
+            # contrast to judge against.
+            evidence["lowContrast"] = True
+            confidence = round(max(confidence - 0.15, 0.1), 3)
 
         classes.append(
             AbstractClass(

@@ -1,0 +1,41 @@
+# Changelog
+
+## 0.1.1
+
+**Fixes a bug that made the library return nothing on narrowly-scoped schemas.**
+
+Boilerplate suppression was applied *before* concept analysis. In a schema that is mostly one
+taxonomy — four account tables and nothing else — the shared property core sits on 100% of
+entities and is indistinguishable from audit columns by frequency alone. Suppression therefore
+deleted the very evidence defining the abstraction, and `discover_abstractions` returned an
+empty result with no error.
+
+This matters beyond the toy case: purpose-scoped extraction (narrowing a warehouse to the
+tables relevant to one integration) produces exactly this shape.
+
+- Concept analysis now runs on the **full** property sets. Suppression is applied when
+  *reporting* a concept's shared properties, not when forming it.
+- Suppression is **best-effort**: it is skipped when it would leave fewer than
+  `min_abstraction_intent` properties. The shared set is then reported honestly and
+  `evidence.lowContrast` is set, with a confidence penalty, rather than reporting nothing.
+- Removed the `extent >= total` guard in `fca.concepts`. A concept spanning every entity is
+  legitimate when the schema *is* a single taxonomy; the `min_intent` floor already rejects
+  the degenerate top concept whose intent is nothing but audit columns.
+- Partial properties now subtract the full intent, so a suppressed boilerplate property cannot
+  reappear as a "partial" property carried by every member.
+- New `noContrastFixture` covering the case, plus three regression tests. 58 tests total.
+
+No API change. `0.1.0` is superseded but not yanked — it is correct for whole-database bundles,
+which is what both analyzers emit today.
+
+## 0.1.0
+
+Initial release. Mechanisms 4.1 (discriminator-value taxonomy), 4.2 (sibling abstraction via
+formal concept analysis), 4.3 (shared-key subsumption and ER specialization), 4.3.1
+(disjointness / completeness, measured not assumed), and the 4.4 naming hook.
+
+Validated by `fixtures/account-taxonomy.json`: one bank-account taxonomy in eight physical
+encodings, which must produce one conceptual answer. Three layout leaks were caught this way
+and fixed before release — suppression by claiming an explicit parent's children losing every
+intermediate layer, boilerplate measured on the raw bundle rather than the normalized view,
+and placeholder names derived from parent-local properties.

@@ -10,10 +10,10 @@ pip install conceptual-taxonomy
 ```python
 from conceptual_taxonomy import discover_abstractions
 
-result = discover_abstractions(bundle)          # a {conceptualSchema, physicalMapping} bundle
-result.abstract_classes                          # proposed classes, with evidence
-result.subclass_edges                            # proposed subClassOf edges
-merged = result.merge_into(bundle)               # additive; never rewrites what is already there
+result = discover_abstractions(bundle)  # a {conceptualSchema, physicalMapping} bundle
+result.abstract_classes  # proposed classes, with evidence
+result.subclass_edges  # proposed subClassOf edges
+merged = result.merge_into(bundle)  # additive; never rewrites what is already there
 ```
 
 Pure function. No database access, no connectors, no credentials, no I/O. Same input, same
@@ -43,9 +43,9 @@ An abstraction must separate properties present on **every** subclass from those
 only some:
 
 ```python
-top.shared_properties    # [{"name": "balance", ...}]  → SUM(balance) across all accounts is sound
-top.partial_properties   # [{"name": "monthlyPayment", "presentOn": ["MortgageAccount"],
-                         #   "coverage": 0.25}]        → SUM(monthlyPayment) reads 1 of 4 subclasses
+top.shared_properties  # [{"name": "balance", ...}]  → SUM(balance) across all accounts is sound
+top.partial_properties  # [{"name": "monthlyPayment", "presentOn": ["MortgageAccount"],
+#   "coverage": 0.25}]        → SUM(monthlyPayment) reads 1 of 4 subclasses
 ```
 
 Aggregating over the second kind silently under-reports, with no error. Two implementations
@@ -99,10 +99,23 @@ unsatisfiable ontologies.
 - [`fixtures/README.md`](fixtures/README.md) — the worked example, and the bugs it caught
 - [`docs/CROSS-REPO-PLAN.md`](docs/CROSS-REPO-PLAN.md) — how this fits the surrounding work
 
+## Known limits
+
+- **A class needs at least 3 shared properties** (`min_abstraction_intent`). Four entities
+  sharing only `{id, balance}` will not produce a parent — the evidence is too thin to
+  separate a real abstraction from "these happen to be tables."
+- **Synthesized intermediate classes cannot be named deterministically.** When every subtype
+  ends in `Account`, morphology yields `Account` for the middle layer too, so it gets the
+  placeholder `AccountByRoutingNumber`. Structure is right; supply a `namer` (mechanism 4.4)
+  to get `FinancialAccount`.
+- **A schema with no contrast entities is judged with lower confidence.** If every entity
+  belongs to the taxonomy, no property can be told apart from audit boilerplate by frequency,
+  so the shared set is reported as-is and `evidence.lowContrast` is set.
+
 ## Status
 
 Pre-1.0 and moving. The API is one function and will change as real analyzers feed it —
-**pin a version**.
+**pin a version**. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 

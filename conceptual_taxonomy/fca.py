@@ -47,8 +47,11 @@ def concepts(
 ) -> list[Concept]:
     """Closed concepts meeting the extent/intent floors.
 
-    The top concept (every entity) and the bottom (a single entity's own property set)
-    are excluded: neither describes an abstraction over a proper subset.
+    Boilerplate is deliberately *not* stripped from ``objects`` before this runs. Doing so
+    is unsafe: in a schema that is mostly one taxonomy, the shared property core is carried
+    by every entity and therefore looks exactly like boilerplate, so stripping it removes
+    the very evidence that defines the abstraction. Suppression is applied when *reporting*
+    a concept's shared properties, not when forming it.
     """
     if not objects:
         return []
@@ -69,13 +72,17 @@ def concepts(
                 frontier.clear()
                 break
 
-    total = len(objects)
     found: dict[frozenset[str], Concept] = {}
     for intent in closure:
         if len(intent) < min_intent:
             continue
         extent = _extent_of(intent, objects)
-        if len(extent) < min_extent or len(extent) >= total:
+        # No upper bound on extent. A concept spanning *every* entity is legitimate when the
+        # schema is a single taxonomy with no unrelated entities to contrast against — that
+        # is exactly the case a `len(extent) >= total` guard used to silently discard. The
+        # ``min_intent`` floor already rejects the degenerate top concept whose intent is
+        # nothing but audit columns.
+        if len(extent) < min_extent:
             continue
         closed_intent = _intent_of(extent, objects)
         if len(closed_intent) < min_intent:

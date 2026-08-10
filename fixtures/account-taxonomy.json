@@ -436,6 +436,37 @@
     }
   },
 
+  "noContrastFixture": {
+    "$comment": [
+      "The taxonomy with NOTHING else in the schema — no Customer, no Transaction.",
+      "Every shared property now sits on 100% of entities and is indistinguishable from",
+      "audit boilerplate by frequency alone. Stripping it before concept analysis deletes",
+      "the evidence for the abstraction and the whole taxonomy silently vanishes.",
+      "This is the case that shipped broken in 0.1.0 and is fixed in 0.1.1: matters because",
+      "purpose-scoped extraction (RSA narrows a warehouse to the relevant tables) produces",
+      "exactly this shape.",
+      "Expected: both levels still found; sharedProperties reported honestly rather than",
+      "suppressed to nothing; evidence.lowContrast flags that the schema offered no contrast."
+    ],
+    "bundle": {
+      "conceptualSchema": {
+        "entities": [
+          { "name": "MortgageAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "principal", "termMonths", "monthlyPayment"] },
+          { "name": "CheckingAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "overdraftLimit"] },
+          { "name": "SavingsAccount", "properties": ["accountId", "name", "description", "balance", "routingNumber", "apy"] },
+          { "name": "InsuranceAccount", "properties": ["accountId", "name", "description", "balance", "premium", "policyNumber"] }
+        ]
+      }
+    },
+    "expected": {
+      "classes": 2,
+      "topMembers": ["CheckingAccount", "InsuranceAccount", "MortgageAccount", "SavingsAccount"],
+      "topShared": ["accountId", "balance", "description", "name"],
+      "middleMembers": ["CheckingAccount", "MortgageAccount", "SavingsAccount"],
+      "lowContrast": true
+    }
+  },
+
   "negativeFixture": {
     "$comment": "Must produce NO abstraction. Three unrelated entities sharing only schema-wide boilerplate. If this yields a parent class, boilerplate suppression is broken and every schema will grow a spurious root.",
     "bundle": {
