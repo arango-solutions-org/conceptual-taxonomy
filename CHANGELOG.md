@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+**Metadata only; no code change.** The project links (Homepage, Repository, Issues) now point
+at `github.com/arango-solutions-org/conceptual-taxonomy`. They previously named a repository
+that never existed, so every link on the PyPI page led to a 404.
+
 ## 0.1.1
 
 **Fixes a bug that made the library return nothing on narrowly-scoped schemas.**
