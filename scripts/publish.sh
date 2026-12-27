@@ -84,6 +84,8 @@ if [ -z "$TOKEN" ]; then
 fi
 
 echo ">> Uploading dist/* to $DEST (token from $ENV_FILE, user __token__)"
+# ${arr[@]+"${arr[@]}"}: bash before 4.4 (macOS ships 3.2) treats an empty array as
+# unbound under `set -u`, so the plain "${REPO_ARGS[@]}" aborted every PyPI upload.
 TWINE_USERNAME="__token__" TWINE_PASSWORD="$TOKEN" \
-  python -m twine upload "${REPO_ARGS[@]}" "$REPO_ROOT"/dist/*
+  python -m twine upload ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} "$REPO_ROOT"/dist/*
 echo ">> Done."
