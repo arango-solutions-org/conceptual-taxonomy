@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Releases are published from GitHub.** A pushed `vX.Y.Z` tag tests, builds and publishes to
+  PyPI (`docs/RELEASING.md`). 0.1.0 and 0.1.1 were uploaded with the local script, before the project had
+  a repository.
+- **`scripts/publish.sh` refuses to upload to PyPI** unless the commit is on the default branch
+  of the public repository `pyproject.toml` names, with nothing uncommitted.
+
 ## 0.1.2
 
 **Metadata only; no code change.** The project links (Homepage, Repository, Issues) now point

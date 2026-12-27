@@ -1,0 +1,77 @@
+name: Release
+
+# A pushed tag vX.Y.Z publishes that version to PyPI with trusted publishing
+# (no stored token). One-time setup on PyPI: docs/RELEASING.md.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and validate
+    if: github.repository == 'arango-solutions-org/conceptual-taxonomy'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Test
+        run: |
+          ruff check .
+          mypy conceptual_taxonomy
+          pytest -q
+
+      - name: Verify the tag matches the packaged version
+        # PyPI versions cannot be replaced, so a mismatched tag must stop here.
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          # Installed metadata comes from pyproject.toml, which names the files on PyPI.
+          PKG=$(python -c "from importlib.metadata import version; print(version('conceptual-taxonomy'))")
+          CODE=$(python -c "import conceptual_taxonomy as c; print(c.__version__)")
+          echo "tag=$TAG package=$PKG code=$CODE"
+          if [ "$TAG" != "$PKG" ] || [ "$CODE" != "$PKG" ]; then
+            echo "::error::tag v$TAG, pyproject.toml $PKG and __version__ $CODE must be the same"
+            exit 1
+          fi
+
+      - name: Build sdist and wheel
+        run: |
+          rm -rf dist
+          python -m build
+          python -m twine check --strict dist/*
+
+      - name: Upload artifacts for the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # trusted publishing; no secret involved
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
