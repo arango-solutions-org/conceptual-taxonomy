@@ -42,9 +42,9 @@ dependencies = []
 dev = ["pytest>=8.0", "ruff>=0.5", "mypy>=1.10", "build>=1.2", "twine>=5.0"]
 
 [project.urls]
-Homepage = "https://github.com/ArthurKeen/conceptual-taxonomy"
-Repository = "https://github.com/ArthurKeen/conceptual-taxonomy"
-Issues = "https://github.com/ArthurKeen/conceptual-taxonomy/issues"
+Homepage = "https://github.com/arango-solutions-org/conceptual-taxonomy"
+Repository = "https://github.com/arango-solutions-org/conceptual-taxonomy"
+Issues = "https://github.com/arango-solutions-org/conceptual-taxonomy/issues"
 
 [tool.setuptools.packages.find]
 include = ["conceptual_taxonomy*"]
