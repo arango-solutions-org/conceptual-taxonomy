@@ -6,6 +6,11 @@
 at `github.com/arango-solutions-org/conceptual-taxonomy`. They previously named a repository
 that never existed, so every link on the PyPI page led to a 404.
 
+**First PyPI release with the 0.1.1 fix.** 0.1.1 was removed from PyPI, which left 0.1.0 as
+the only release there. 0.1.0 does not have the fix below, and it does not satisfy the
+`conceptual-taxonomy>=0.1.1` that `relational-schema-analyzer[taxonomy]` and
+`arangodb-schema-analyzer[taxonomy]` require. The code in 0.1.2 is the same as in 0.1.1.
+
 ## 0.1.1
 
 **Fixes a bug that made the library return nothing on narrowly-scoped schemas.**
