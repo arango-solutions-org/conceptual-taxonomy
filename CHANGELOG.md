@@ -7,6 +7,8 @@
   a repository.
 - **`scripts/publish.sh` refuses to upload to PyPI** unless the commit is on the default branch
   of the public repository `pyproject.toml` names, with nothing uncommitted.
+- **The source distribution can run its own tests.** It now includes `fixtures/` and
+  `scripts/publish.sh`, which they read.
 
 ## 0.1.2
 
