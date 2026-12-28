@@ -111,6 +111,9 @@ unsatisfiable ontologies.
 - **A schema with no contrast entities is judged with lower confidence.** If every entity
   belongs to the taxonomy, no property can be told apart from audit boilerplate by frequency,
   so the shared set is reported as-is and `evidence.lowContrast` is set.
+- **At most 512 sibling abstractions are kept** (`max_concepts`), the most general first.
+  `result.truncated` is `True` when more were found, so some may be missing. Raise the
+  option to be sure.
 
 ## Status
 

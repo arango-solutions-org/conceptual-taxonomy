@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fixes different answers from one run to the next.** Once a schema reached `max_concepts`, which
+  abstractions were dropped depended on Python's hash seed. They are now chosen in a fixed order,
+  the most general first.
+- **Fixes most abstractions being lost in schemas with hundreds of tables.** Every table counted
+  towards `max_concepts`, so with 511 different ones a single class was left. Only abstractions
+  count now. **Output changes** for schemas that reach the cap; others are unaffected.
+- **A truncated result says so**: `TaxonomyResult.truncated`, and `"truncated": true` in `to_json()`.
 - **Fixes one parent being reported as two classes.** When a subtype keyed on the parent had no
   discriminator value, or the reverse, the result had two classes with the parent's name and an
   edge from the parent to itself. There is now one, with the members either signal found.

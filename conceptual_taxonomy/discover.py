@@ -360,14 +360,15 @@ def discover_abstractions(
     analysable = normalized
 
     claimed_extents = {g.extent for g in explicit}
+    found, truncated = fca.search(
+        analysable,
+        min_extent=options.min_abstraction_extent,
+        min_intent=options.min_abstraction_intent,
+        max_concepts=options.max_concepts,
+    )
     candidates = [
         c
-        for c in fca.concepts(
-            analysable,
-            min_extent=options.min_abstraction_extent,
-            min_intent=options.min_abstraction_intent,
-            max_concepts=options.max_concepts,
-        )
+        for c in found
         # Precedence (SPEC §6): drop a candidate ONLY when its extent exactly equals an
         # existing parent's child set. Excluding claimed entities outright would lose every
         # intermediate layer beneath an explicit parent.
@@ -393,7 +394,9 @@ def discover_abstractions(
         present = [set(analysable[m]) for m in group.extent if m in analysable]
         group.intent = frozenset(set.intersection(*present)) if present else frozenset()
 
-    return _assemble(groups, schema, analysable, boilerplate, measures, options, namer)
+    result = _assemble(groups, schema, analysable, boilerplate, measures, options, namer)
+    result.truncated = truncated
+    return result
 
 
 def _assemble(
@@ -489,23 +492,20 @@ def _assemble(
         low_contrast = len(trimmed) < options.min_abstraction_intent
         shared_set = full_intent if low_contrast else trimmed
 
-        union: set[str] = set()
+        carriers: dict[str, list[str]] = {}
         for member in members:
-            union |= set(analysable.get(member, frozenset()))
+            for prop in analysable.get(member, frozenset()):
+                carriers.setdefault(prop, []).append(member)
         # Subtract the *full* intent, so a suppressed boilerplate property does not reappear
         # as a partial property carried by every member.
-        partial_names = schema.sort_properties(union - full_intent)
-
-        partial = []
-        for prop in partial_names:
-            present = [m for m in members if prop in analysable.get(m, frozenset())]
-            partial.append(
-                {
-                    "name": prop,
-                    "presentOn": present,
-                    "coverage": round(len(present) / len(members), 3) if members else 0.0,
-                }
-            )
+        partial = [
+            {
+                "name": prop,
+                "presentOn": carriers[prop],
+                "coverage": round(len(carriers[prop]) / len(members), 3),
+            }
+            for prop in schema.sort_properties(carriers.keys() - full_intent)
+        ]
 
         if group.parent_entity and group.parent_entity in schema.physical_entities:
             realizations = [
