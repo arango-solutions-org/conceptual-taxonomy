@@ -158,6 +158,12 @@ This yields the multi-level lattice §3 requires, rather than a flat parent. Ent
 tens to low hundreds, so the lattice is cheap; bound it with `MIN_ABSTRACTION_EXTENT`
 (default 2) and `MIN_ABSTRACTION_INTENT` (default 3).
 
+The number of concepts can still be exponential, so at most `max_concepts` (default 512) are kept.
+Those are the most general the search found: most entities first, then most shared properties. An
+entity's own property set does not count unless another entity shares all of it. When any are
+dropped, the result has `truncated: true`; the key is absent otherwise. A caller that needs the
+rest can raise the cap.
+
 **Do not confuse this with ASA's shard families.** Shard-family detection buckets on the hash
 of the *sorted property-name set*, grouping only structurally **identical** collections
 (`IBEX_Documents`, `MAROCCHINO_Documents` — one entity duplicated per source). Four account
@@ -422,7 +428,7 @@ result.merge_into(bundle)  # additive; never mutates existing entities' semantic
 ```
 
 `TaxonomyOptions`: `min_abstraction_extent`, `min_abstraction_intent`,
-`boilerplate_fraction`, `min_head_noun_len`, `max_depth`.
+`boilerplate_fraction`, `min_head_noun_len`, `max_depth`, `max_concepts`.
 
 ---
 
