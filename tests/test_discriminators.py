@@ -77,6 +77,27 @@ def test_an_entity_keyed_on_the_parent_can_be_named_at_any_depth():
     assert top.evidence["unmatchedSubtypeEntities"] == []
 
 
+def test_no_value_is_missing_below_an_entity_that_has_one():
+    """The parent tells `financial` from `insurance`, and leaves the rest to `Financial`."""
+    tables = ["Account", "Financial", "Checking", "Savings", "Insurance", "Odd"]
+    result = _discover(
+        {n: n.lower() for n in tables},
+        ["financial", "insurance"],
+        container="account",
+        parent="Account",
+        keyed=[
+            ("Financial", "Account"),
+            ("Insurance", "Account"),
+            ("Odd", "Account"),
+            ("Checking", "Financial"),
+            ("Savings", "Financial"),
+        ],
+    )
+    (top,) = [ac for ac in result.abstract_classes if ac.discriminator]
+    assert top.members == ["Checking", "Insurance", "Odd", "Savings"]
+    assert top.evidence["unmatchedSubtypeEntities"] == ["Odd"]
+
+
 def test_an_entity_the_caller_names_is_not_second_guessed():
     explicit = {"C": "Customer", "P": "Product"}
     result = _discover({"Customer": "elsewhere", "Product": None}, ["C", "P"], explicit=explicit)
