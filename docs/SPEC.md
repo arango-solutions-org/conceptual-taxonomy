@@ -359,6 +359,12 @@ the single property that most justifies one shared implementation.
   Extent equality gets both cases right. `{Mortgage, Checking, Savings, Insurance}` equals
   `Account`'s child set, so that duplicate is dropped; `{Mortgage, Checking, Savings}` does
   not, so the intermediate layer survives. See `fixtures/README.md`.
+- **An existing supertype may sit under another one.** `members` lists the entities at the
+  bottom, never an intermediate supertype: that one is a class of its own, placed by its
+  subclass edge. Every entity inherits from all the supertypes above it. The answer is the same
+  whether the caller reports only direct parents or every ancestor.
+- **Entities whose keys contain each other are not subtypes of each other.** Their key sets are
+  equal, which says nothing about which is the parent, so no edge is proposed between them.
 
 ---
 
