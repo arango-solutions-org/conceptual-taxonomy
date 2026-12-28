@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tracemalloc
 
 import pytest
 
@@ -94,3 +95,35 @@ def test_entities_that_share_nothing_do_not_use_up_the_cap(unrelated):
         [f"{kind}{i}" for i in range(3)] for kind in ("Boat", "Car", "Plane")
     ]
     assert result.truncated is False
+
+
+def test_a_cap_below_zero_is_zero():
+    assert concepts(_crowded(), max_concepts=-1) == []
+
+
+def test_properties_of_one_entity_cost_next_to_nothing():
+    """Most columns of a real schema are in one table only. They cannot be shared, and
+    carrying them through the search took 58 MB here."""
+    entities = {
+        f"T{i}": frozenset({"a", "b", "c", *(f"own{i}_{j}" for j in range(100))})
+        for i in range(200)
+    }
+    tracemalloc.start()
+    try:
+        found = concepts(entities)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert [(len(c.extent), c.intent) for c in found] == [(200, frozenset("abc"))]
+    assert peak < 15_000_000
+
+
+def test_an_entity_alone_is_a_concept_when_the_floor_allows_it():
+    """Then its own properties do matter, and none may be left out."""
+    entities = {"A": frozenset("abcx"), "B": frozenset("abcy")}
+    found = {c.extent: c.intent for c in concepts(entities, min_extent=1)}
+    assert found == {
+        frozenset("AB"): frozenset("abc"),
+        frozenset("A"): entities["A"],
+        frozenset("B"): entities["B"],
+    }

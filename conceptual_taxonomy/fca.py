@@ -55,14 +55,21 @@ def search(
     min_intent: int,
     max_concepts: int,
 ) -> tuple[list[Concept], bool]:
-    """``concepts``, and whether the cap was reached, so that some may be missing."""
+    """``concepts``, and whether the cap was exceeded, so that some may be missing."""
+    max_concepts = max(max_concepts, 0)
+    # A concept needs this many entities to count towards the cap.
+    shared_by = min(min_extent, 2)
     names = sorted(objects)
-    properties = sorted(frozenset().union(*objects.values()))
+    carried_by: dict[str, int] = {}
+    for i, name in enumerate(names):
+        for prop in objects[name]:
+            carried_by[prop] = carried_by.get(prop, 0) | 1 << i
+    # A property only one entity has is in no shared set. Most columns of a real schema are
+    # like that, and leaving them out is what keeps the property sets small.
+    properties = sorted(p for p, who in carried_by.items() if who.bit_count() >= shared_by)
+    carriers = [carried_by[prop] for prop in properties]
     bit = {prop: 1 << i for i, prop in enumerate(properties)}
-    intents = {name: sum(bit[p] for p in objects[name]) for name in names}
-    carriers = [
-        sum(1 << i for i, name in enumerate(names) if prop in objects[name]) for prop in properties
-    ]
+    intents = {name: sum(bit[p] for p in objects[name] if p in bit) for name in names}
 
     everyone = (1 << len(names)) - 1
     # Who carries each combination of eight neighbouring properties, so that an extent takes
@@ -91,7 +98,7 @@ def search(
     frontier = entities
     # An entity's own property set is a concept only if another entity has all of it too.
     # The rest are where the search starts from, and must not use up the cap.
-    found = {i: e for i in entities if (e := extent_of(i)).bit_count() >= min(min_extent, 2)}
+    found = {i: e for i in entities if (e := extent_of(i)).bit_count() >= shared_by}
     truncated = False
     while frontier:
         frontier = {

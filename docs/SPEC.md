@@ -160,9 +160,10 @@ tens to low hundreds, so the lattice is cheap; bound it with `MIN_ABSTRACTION_EX
 
 The number of concepts can still be exponential, so at most `max_concepts` (default 512) are kept.
 Those are the most general the search found: most entities first, then most shared properties. An
-entity's own property set does not count unless another entity shares all of it. When any are
-dropped, the result has `truncated: true`; the key is absent otherwise. A caller that needs the
-rest can raise the cap.
+entity's own property set does not count unless another entity shares all of it. When the cap is
+exceeded, the result has `truncated: true`; the key is absent otherwise. It means that abstractions
+may be missing, not that they are: the search cannot tell what a concept it dropped would have led
+to. A caller that needs certainty can raise the cap until the key is gone.
 
 **Do not confuse this with ASA's shard families.** Shard-family detection buckets on the hash
 of the *sorted property-name set*, grouping only structurally **identical** collections

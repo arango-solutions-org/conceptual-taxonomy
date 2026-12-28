@@ -31,7 +31,7 @@ class TaxonomyOptions:
     min_head_noun_len: int = 3
     max_depth: int = 6
     #: Most sibling abstractions considered, so a pathological schema cannot explode. The most
-    #: general are kept, and ``TaxonomyResult.truncated`` is set if any were dropped.
+    #: general are kept, and ``TaxonomyResult.truncated`` says that some may be missing.
     max_concepts: int = 512
 
 
@@ -132,7 +132,7 @@ class TaxonomyResult:
     abstract_classes: list[AbstractClass] = dc_field(default_factory=list)
     subclass_edges: list[SubClassEdge] = dc_field(default_factory=list)
     suppressed_boilerplate: list[str] = dc_field(default_factory=list)
-    #: ``max_concepts`` was reached, so some abstractions may be missing.
+    #: ``max_concepts`` was exceeded, so some abstractions may be missing.
     truncated: bool = False
 
     def to_json(self) -> dict[str, Any]:
