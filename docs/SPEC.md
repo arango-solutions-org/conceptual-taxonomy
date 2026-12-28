@@ -133,6 +133,13 @@ Covers encodings **#1** and **#4**. An entity group sharing one collection/table
 distinguished by a discriminator value, is an explicit taxonomy: mint a parent for the
 container, make each discriminator value a subclass.
 
+**A value names an entity only if the entity belongs to the discriminator.** It must be stored in
+the same container, or be keyed on the parent at any depth (§4.3). `comment.target_type` with the
+values `customer` and `product` says what a comment is about; `Customer` and `Product` are not
+kinds of comment. The container is read from `collectionName`, `tableName` or `table`. An entity
+whose mapping gives none cannot be ruled out, so its name decides. A mapping the caller supplies
+in `Discriminator.entities` is taken as given.
+
 Both analyzers already enumerate discriminator values — ASA in
 `type_detection.py::_type_values_for_field`, RSA when classifying single-table inheritance.
 Callers pass the enumeration in; the library does not rediscover it.
@@ -195,8 +202,9 @@ to it *and* their names map onto those values, each signal confirms the others. 
 should exceed what either mechanism produces alone, and the combination is reported as
 `mechanism: "specialization"` rather than as two independent edges.
 
-Name-to-value mapping uses the same normalization as head-noun detection
-(`MortgageAccount` ↔ `mortgage`). A mismatch is not a rejection — it is recorded in
+Name-to-value mapping compares whole words, split as in head-noun detection
+(`MortgageAccount` ↔ `mortgage`), so a code such as `M` names nothing. Each entity answers to one
+value, the closest. A mismatch is not a rejection — it is recorded in
 `evidence.unmatchedDiscriminatorValues` / `evidence.unmatchedSubtypeEntities`, because a
 partial mapping is common and still informative.
 
@@ -221,6 +229,11 @@ key overlap, and absent evidence nothing is asserted.
 
 Both constraints degrade safely: when the caller supplies no measurement, emit
 `disjoint: null` / `complete: null` rather than guessing.
+
+**One case needs no measurement.** With a discriminator and no parent entity (#1, #4), each row
+carries one value, so the subclasses are disjoint, and complete if every value has an entity. This
+holds only for entities known to be that container's rows: stored in it, or named by the caller.
+A value without an entity leaves `complete: null`, since rows with it may or may not exist.
 
 ### 4.4 Naming and intermediate-layer validation (LLM, optional)
 
