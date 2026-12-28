@@ -32,6 +32,8 @@ they were written. Check them like anything else.
 
 ## Method
 
+0. Audit what is on GitHub, not a stale checkout: `git fetch origin`, then
+   `git log HEAD..origin/master`. If that lists anything, audit `origin/master` instead.
 1. Read `README.md`, `docs/SPEC.md` and `fixtures/README.md`. They say what is deliberate,
    and which bugs have already been found and why the fix has the shape it has.
 2. Check what is already known, and report it as known rather than new:
@@ -52,7 +54,8 @@ they were written. Check them like anything else.
    D=$(mktemp -d) && python -m build -o "$D" && python -m twine check --strict "$D"/*
    ```
 
-   If the repository has no CI workflow, nothing runs these on a push. Say so.
+   `.github/workflows/` says which of these run on a pull request and which only on a
+   release tag. Report a check that nothing runs before a merge.
    Do not run `scripts/publish.sh` without `--check`: it uploads to PyPI. Even `--check`
    deletes `dist/`. Do not open `.env`; it holds publishing tokens.
 4. Read all of `conceptual_taxonomy/`. It is small enough to read in full, so do that
@@ -99,7 +102,9 @@ comes from another library that read someone's database, so entity and property 
 sizes and shapes are not under this library's control. In order:
 
 1. **Release credentials.** `scripts/publish.sh` handles a PyPI token: check it cannot be
-   printed, passed on a command line, committed, or packed into the sdist.
+   printed, passed on a command line, committed, or packed into the sdist. Then
+   `.github/workflows/release.yml`: job permissions, how actions are pinned, what the `pypi`
+   environment requires, and whether a tag must be on `master`.
 2. **Input that hangs the caller.** Concept closure is exponential in the worst case.
    Check that `max_concepts` bounds *time*, not only the size of the result, and time a
    wide, dense bundle. Do not guess.
@@ -129,8 +134,8 @@ Released changelog entries are history: do not rewrite them. **Leads:**
 - how many encodings SPEC §3 says there are, in its heading, its text and its table;
 - how many tests each document claims;
 - result types and options in the SPEC §8 sketch;
-- the workflow that `scripts/publish.sh` calls the recommended release path, and the range
-  of lines its `--help` prints;
+- `docs/RELEASING.md` against `release.yml` and `scripts/publish.sh`, and the range of
+  lines the script's `--help` prints;
 - the version and "next decision" text in `docs/CROSS-REPO-PLAN.md`.
 
 Check the guarantees as claims, not prose, by running them:
@@ -184,7 +189,7 @@ Already guarded in `tests/test_layout_invariance.py`, so do not propose again: i
 shape across the eight encodings, the shared/partial split, boilerplate suppression, no
 competing parent, unmeasured constraints, the no-contrast schema, and placeholder names
 not leaking the layout. Read the test before relying on it; each covers only the fixture
-it runs on.
+it runs on. `tests/test_publish_script.py` guards what `scripts/publish.sh` refuses to upload.
 
 ## Repo context
 
@@ -209,7 +214,12 @@ it runs on.
 
 ## Known clean
 
-Nothing recorded yet: no audit has been run with this skill. After a run, propose an
+- **2026-12-28, `e20245b`.** For all eight encodings, output matches the fixture's `expected`
+  classes, edges and properties, with the middle class renamed. `scripts/publish.sh` does not
+  print the token or pass it as an argument. Synthetic bundles of up to 3,000 entities finish
+  in under a second, with the default `max_concepts`.
+
+After a run, propose an
 entry here with the date, the commit, and what was verified, so the next run can skip
 what has not moved since (`git log <commit>.. -- <path>`). Record only what was checked,
 and nothing about an unfixed vulnerability. Do not copy an entry from another
