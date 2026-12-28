@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import fca
-from .naming import distinguishing_name, head_noun, unique_name
+from .naming import distinguishing_name, head_noun, split_words, unique_name
 from .normalize import (
     Schema,
     boilerplate_properties,
@@ -58,6 +58,9 @@ class _Group:
     evidence: dict[str, Any] | None = None
     #: How many explicit parents are above this one. Orders groups with the same extent.
     depth: int = 0
+    #: Constraints that hold by construction. ``None`` leaves them to a measurement.
+    disjoint: bool | None = None
+    complete: bool | None = None
 
 
 def _coerce(items: Any, cls: type) -> list[Any]:
@@ -75,54 +78,77 @@ def _coerce(items: Any, cls: type) -> list[Any]:
 
 def _match_entities_to_values(
     values: list[str], candidates: list[str], explicit: dict[str, str]
-) -> tuple[dict[str, str], list[str], list[str]]:
-    """Map discriminator values onto entity names by normalized comparison."""
+) -> dict[str, str]:
+    """Map discriminator values onto entity names, comparing whole words.
 
-    def norm(text: str) -> str:
-        return "".join(ch for ch in text.lower() if ch.isalnum())
+    ``checking`` names ``CheckingAccount``, and ``checking_account`` names ``Checking``. The
+    code ``C`` names neither, although both begin with it. Each entity answers to one value,
+    the closest first, so ``savings_plus`` cannot also claim the ``Savings`` that ``savings``
+    names.
+    """
+
+    def openings(name: str) -> list[str]:
+        """``MoneyMarketAccount`` → ``money``, ``moneymarket``, ``moneymarketaccount``."""
+        words = [w for w in map(normalize_field, split_words(name)) if w]
+        return ["".join(words[: i + 1]) for i in range(len(words))]
+
+    ranked: list[tuple[int, int, str, str]] = []
+    for value in values:
+        of_value = openings(value)
+        for name in candidates:
+            of_name = openings(name)
+            if not of_value or not of_name:
+                continue
+            if of_value[-1] in of_name:
+                extra = len(of_name) - 1 - of_name.index(of_value[-1])
+                ranked.append((0, extra, name, value))
+            elif of_name[-1] in of_value:
+                extra = len(of_value) - 1 - of_value.index(of_name[-1])
+                ranked.append((1, extra, name, value))
 
     mapping = dict(explicit)
-    by_norm = {norm(name): name for name in candidates}
-    for value in values:
-        if value in mapping:
-            continue
-        key = norm(value)
-        for cand_norm, cand in by_norm.items():
-            if cand_norm == key or cand_norm.startswith(key) or key.startswith(cand_norm):
-                mapping[value] = cand
-                break
-    unmatched_values = [v for v in values if v not in mapping]
-    matched = set(mapping.values())
-    unmatched_entities = [c for c in candidates if c not in matched]
-    return mapping, unmatched_values, unmatched_entities
+    claimed = set(explicit.values())
+    for _, _, name, value in sorted(ranked):
+        if value not in mapping and name not in claimed:
+            mapping[value] = name
+            claimed.add(name)
+    return mapping
 
 
 def _discriminator_groups(
-    schema: Schema, discriminators: list[Discriminator]
+    schema: Schema, discriminators: list[Discriminator], keyed: dict[str, set[str]]
 ) -> tuple[list[_Group], set[str]]:
     groups: list[_Group] = []
     discriminator_fields: set[str] = set()
+    below = _descendants(keyed)
 
     for disc in discriminators:
         discriminator_fields.add(disc.field)
-        pool = [n for n in schema.names() if n != disc.parent_entity]
-        mapping, unmatched_values, unmatched_entities = _match_entities_to_values(
-            disc.values, pool, disc.entities
-        )
+        # A name alone does not make an entity a subtype: ``comment.target_type`` lists
+        # ``customer`` and ``product``, which are no kind of comment. The entity must also be
+        # stored in the container (§4.1) or keyed on the parent (§4.3). One whose container
+        # the bundle does not give cannot be ruled out.
+        stored = {n for n in schema.names() if schema.container(n) == disc.container}
+        related = stored | below.get(disc.parent_entity or "", frozenset())
+        unknown = {n for n in schema.names() if schema.container(n) is None}
+        pool = [n for n in schema.names() if n in related | unknown and n != disc.parent_entity]
+
+        mapping = _match_entities_to_values(disc.values, pool, disc.entities)
         members = frozenset(mapping.values())
         if len(members) < 2:
             continue
-        # Entities in the container that no discriminator value names, and values that name
-        # no entity, are both reported rather than silently dropped (SPEC §4.3).
+        # Entities that no discriminator value names, and values that name no entity, are both
+        # reported rather than silently dropped (SPEC §4.3). A parent keyed under this one is
+        # an intermediate class, for which no value is expected.
+        unmatched_values = [v for v in disc.values if v not in mapping]
         unmatched_entities = [
-            n
-            for n in unmatched_entities
-            if n in schema.physical_entities
-            and schema.physical_entities[n].get(
-                "collectionName", schema.physical_entities[n].get("table")
-            )
-            == disc.container
+            n for n in pool if n in related and n not in members and n not in keyed
         ]
+        # One row carries one value. That settles both constraints, but only for entities known
+        # to be this container's rows, and completeness only if every value has an entity.
+        rows_of_container = disc.parent_entity is None and all(
+            name in stored or name in disc.entities.values() for name in members
+        )
         groups.append(
             _Group(
                 name=disc.parent_entity or "",
@@ -140,17 +166,23 @@ def _discriminator_groups(
                     "unmatchedDiscriminatorValues": unmatched_values,
                     "unmatchedSubtypeEntities": unmatched_entities,
                 },
+                disjoint=True if rows_of_container else None,
+                complete=True if rows_of_container and not unmatched_values else None,
             )
         )
     return groups, discriminator_fields
 
 
-def _shared_key_groups(containment: list[KeyContainment], threshold: float) -> list[_Group]:
+def _keyed_children(containment: list[KeyContainment], threshold: float) -> dict[str, set[str]]:
+    """Each parent, with the entities whose keys are (nearly) all among its own."""
     by_parent: dict[str, set[str]] = {}
     for item in containment:
-        if item.ratio is None or item.ratio < threshold:
-            continue
-        by_parent.setdefault(item.parent, set()).add(item.child)
+        if item.ratio is not None and item.ratio >= threshold:
+            by_parent.setdefault(item.parent, set()).add(item.child)
+    return by_parent
+
+
+def _shared_key_groups(keyed: dict[str, set[str]]) -> list[_Group]:
     return [
         _Group(
             name=parent,
@@ -158,7 +190,7 @@ def _shared_key_groups(containment: list[KeyContainment], threshold: float) -> l
             mechanism="shared_key",
             parent_entity=parent,
         )
-        for parent, children in sorted(by_parent.items())
+        for parent, children in sorted(keyed.items())
         if len(children) >= 2
     ]
 
@@ -175,7 +207,7 @@ def _resolve_nesting(groups: list[_Group]) -> list[_Group]:
     Entities that contain each other hold the same keys. Neither is then the parent, so those
     links are dropped.
     """
-    descendants = _descendants(groups)
+    descendants = _descendants(_children(groups))
     kept: list[_Group] = []
     for group in groups:
         parent = group.parent_entity
@@ -187,7 +219,7 @@ def _resolve_nesting(groups: list[_Group]) -> list[_Group]:
             kept.append(group)
 
     # Recomputed: only a group still here makes its parent a class. Any other name is a leaf.
-    descendants = _descendants(kept)
+    descendants = _descendants(_children(kept))
     for group in kept:
         reached = group.extent.union(*(descendants.get(m, frozenset()) for m in group.extent))
         group.extent = frozenset(m for m in reached if m not in descendants)
@@ -195,13 +227,16 @@ def _resolve_nesting(groups: list[_Group]) -> list[_Group]:
     return kept
 
 
-def _descendants(groups: list[_Group]) -> dict[str, frozenset[str]]:
-    """Each explicit parent, with every entity below it at any depth."""
+def _children(groups: list[_Group]) -> dict[str, set[str]]:
     children: dict[str, set[str]] = {}
     for group in groups:
         if group.parent_entity:
             children.setdefault(group.parent_entity, set()).update(group.extent)
+    return children
 
+
+def _descendants(children: dict[str, set[str]]) -> dict[str, frozenset[str]]:
+    """Each parent, with every entity below it at any depth."""
     out: dict[str, frozenset[str]] = {}
     for parent in children:
         seen: set[str] = set()
@@ -236,6 +271,8 @@ def _merge_explicit(groups: list[_Group]) -> list[_Group]:
             discriminator=existing.discriminator or group.discriminator,
             evidence={**(existing.evidence or {}), **(group.evidence or {})},
             depth=existing.depth,
+            disjoint=existing.disjoint,
+            complete=existing.complete,
         )
         merged[key] = combined
 
@@ -307,8 +344,9 @@ def discover_abstractions(
     measures = {m.parent: m for m in _coerce(measurements, SpecializationMeasurement)}
 
     schema = load_schema(bundle)
-    disc_groups, discriminator_fields = _discriminator_groups(schema, discs)
-    explicit = _merge_explicit(_resolve_nesting(disc_groups + _shared_key_groups(containment, 0.9)))
+    keyed = _keyed_children(containment, 0.9)
+    disc_groups, discriminator_fields = _discriminator_groups(schema, discs, keyed)
+    explicit = _merge_explicit(_resolve_nesting(disc_groups + _shared_key_groups(keyed)))
 
     # Normalize the layout first, *then* measure boilerplate against it — measuring on the
     # raw bundle gives a different answer per encoding and breaks layout invariance.
@@ -523,8 +561,7 @@ def _constraints(
 ) -> tuple[bool | None, bool | None, float | None]:
     """Disjointness and completeness (SPEC §4.3.1). Never guess — ``None`` when unmeasured."""
     if group.discriminator is not None and group.parent_entity is None:
-        # One container, one discriminator value per row: structurally guaranteed.
-        return True, True, None
+        return group.disjoint, group.complete, None
 
     measure = measures.get(group.parent_entity or "")
     if measure is None:

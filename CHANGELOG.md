@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Fixes unrelated entities being grouped by a discriminator.** Values were matched to any
+  entity whose name began alike, so `comment.target_type` with `customer` and `product` made
+  `Customer` and `Product` subclasses of one class, and the code `C` named `Customer`. An entity
+  must now be stored in the discriminator's container or keyed on its parent, and names are
+  compared by whole words. `Discriminator.entities` is still taken as given.
+- **`disjoint` and `complete` are no longer guessed for a discriminator.** `complete` was `True`
+  even when some values had no entity; it is now `None`. Both are `None` when the entities are not
+  known to be the container's rows, as when the bundle has no `physicalMapping`.
+- **`evidence.unmatchedSubtypeEntities` is filled in for relational bundles**, whose mappings use
+  `tableName`, and now includes entities keyed on the parent that no value names.
 - **Fixes wrong answers when an existing parent is itself a child**, such as `Account` over
   `FinancialAccount` over `CheckingAccount`, each with its own table. The edge between the two
   parents was missing, and properties of one subclass were reported as shared by all of them,

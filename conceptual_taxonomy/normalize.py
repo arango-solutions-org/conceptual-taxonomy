@@ -11,6 +11,9 @@ from typing import Any
 
 from .types import SYSTEM_FIELDS, TaxonomyOptions
 
+#: Where a physical mapping names its container: ASA's key, RSA's, and the fixtures'.
+CONTAINER_KEYS = ("collectionName", "tableName", "table")
+
 
 @dataclass
 class Schema:
@@ -27,6 +30,14 @@ class Schema:
 
     def props(self, entity: str) -> frozenset[str]:
         return self.entity_properties.get(entity, frozenset())
+
+    def container(self, entity: str) -> str | None:
+        """The table or collection that stores ``entity``, if the bundle says."""
+        mapping = self.physical_entities.get(entity, {})
+        for key in CONTAINER_KEYS:
+            if isinstance(mapping.get(key), str):
+                return str(mapping[key])
+        return None
 
     def sort_properties(self, props: set[str] | frozenset[str]) -> list[str]:
         # Alphabetical, not first-observed: observation order depends on how the caller
