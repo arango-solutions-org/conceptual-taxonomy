@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Fixes one parent being reported as two classes.** When a subtype keyed on the parent had no
+  discriminator value, or the reverse, the result had two classes with the parent's name and an
+  edge from the parent to itself. There is now one, with the members either signal found.
+- **Two discriminators on one parent are no longer called a `specialization`**, which needs shared
+  keys as well, so their confidence is no longer raised. The second one is reported in
+  `evidence.otherDiscriminators`; it used to be dropped.
 - **Fixes unrelated entities being grouped by a discriminator.** Values were matched to any
   entity whose name began alike, so `comment.target_type` with `customer` and `product` made
   `Customer` and `Product` subclasses of one class, and the code `C` named `Customer`. An entity

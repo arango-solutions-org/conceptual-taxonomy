@@ -13,7 +13,7 @@ Boilerplate frequency must be measured on that normalized view, not on the raw b
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from . import fca
@@ -138,11 +138,13 @@ def _discriminator_groups(
         if len(members) < 2:
             continue
         # Entities that no discriminator value names, and values that name no entity, are both
-        # reported rather than silently dropped (SPEC §4.3). A parent keyed under this one is
-        # an intermediate class, for which no value is expected.
+        # reported rather than silently dropped (SPEC §4.3). No value is expected for a parent
+        # keyed under this one, which is an intermediate class, or for what is keyed under an
+        # entity that has a value.
         unmatched_values = [v for v in disc.values if v not in mapping]
+        covered = members.union(*(below.get(m, frozenset()) for m in members))
         unmatched_entities = [
-            n for n in pool if n in related and n not in members and n not in keyed
+            n for n in pool if n in related and n not in covered and n not in keyed
         ]
         # One row carries one value. That settles both constraints, but only for entities known
         # to be this container's rows, and completeness only if every value has an entity.
@@ -250,44 +252,43 @@ def _descendants(children: dict[str, set[str]]) -> dict[str, frozenset[str]]:
 
 
 def _merge_explicit(groups: list[_Group]) -> list[_Group]:
-    """Fold a discriminator and a shared-key group over the same parent into one.
+    """Fold everything found about one parent into one class.
 
-    When both fire they corroborate — that is the ER specialization pattern, and it is
-    reported as one result rather than two independent channels (SPEC §4.3).
+    A discriminator and shared keys rarely name exactly the same children: a subtype table can
+    lack a value, and a value a table. They still describe one parent, so its members are
+    those either one found. Both together are the ER specialization pattern (SPEC §4.3).
+
+    Without a parent entity, only discriminators with the same members describe one class.
     """
-    merged: dict[tuple[str | None, frozenset[str]], _Group] = {}
+    by_class: dict[str | frozenset[str], list[_Group]] = {}
     for group in groups:
-        key = (group.parent_entity, group.extent)
-        if key not in merged:
-            merged[key] = group
-            continue
-        existing = merged[key]
-        combined = _Group(
-            name=existing.name or group.name,
-            extent=existing.extent,
-            mechanism="specialization",
-            parent_entity=existing.parent_entity or group.parent_entity,
-            container=existing.container or group.container,
-            discriminator=existing.discriminator or group.discriminator,
-            evidence={**(existing.evidence or {}), **(group.evidence or {})},
-            depth=existing.depth,
-            disjoint=existing.disjoint,
-            complete=existing.complete,
-        )
-        merged[key] = combined
+        by_class.setdefault(group.parent_entity or group.extent, []).append(group)
+    return [_combine(found) if len(found) > 1 else found[0] for found in by_class.values()]
 
-    # A discriminator group and a shared-key group over the same parent but discovered
-    # with different extents still corroborate if one contains the other.
-    out = list(merged.values())
-    for group in out:
-        if (
-            group.parent_entity
-            and group.discriminator
-            and group.mechanism == "discriminator"
-            and any(o is not group and o.parent_entity == group.parent_entity for o in out)
-        ):
-            group.mechanism = "specialization"
-    return out
+
+def _combine(found: list[_Group]) -> _Group:
+    # The discriminator that names the most members speaks for the class. Sorting is stable,
+    # so between equals it is the one the caller gave first.
+    by_value = sorted((g for g in found if g.discriminator), key=lambda g: -len(g.extent))
+    main = by_value[0] if by_value else found[0]
+
+    named = frozenset().union(*(g.extent for g in by_value))
+    reports = [g.evidence or {} for g in by_value]
+    unmatched_values = [v for r in reports for v in r["unmatchedDiscriminatorValues"]]
+    unmatched_entities = {n for r in reports for n in r["unmatchedSubtypeEntities"]} - named
+    evidence: dict[str, Any] = {
+        "unmatchedDiscriminatorValues": list(dict.fromkeys(unmatched_values)),
+        "unmatchedSubtypeEntities": sorted(unmatched_entities),
+    }
+    if len(by_value) > 1:
+        evidence["otherDiscriminators"] = [g.discriminator for g in by_value[1:]]
+
+    return replace(
+        main,
+        extent=frozenset().union(*(g.extent for g in found)),
+        mechanism="specialization" if len(by_value) < len(found) else main.mechanism,
+        evidence=evidence,
+    )
 
 
 def _normalized_view(

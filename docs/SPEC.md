@@ -372,6 +372,12 @@ the single property that most justifies one shared implementation.
   Extent equality gets both cases right. `{Mortgage, Checking, Savings, Insurance}` equals
   `Account`'s child set, so that duplicate is dropped; `{Mortgage, Checking, Savings}` does
   not, so the intermediate layer survives. See `fixtures/README.md`.
+- **An existing supertype is one class, whatever found its children.** A discriminator and shared
+  keys often disagree about one subtype. The class then has the members either one found, and the
+  difference is in `evidence.unmatchedDiscriminatorValues` and `evidence.unmatchedSubtypeEntities`.
+  If several discriminators apply to one supertype, `discriminator` holds the one naming the most
+  members and `evidence.otherDiscriminators` the rest. Only shared keys and a discriminator
+  together make a `specialization`; two discriminators do not.
 - **An existing supertype may sit under another one.** `members` lists the entities at the
   bottom, never an intermediate supertype: that one is a class of its own, placed by its
   subclass edge. Every entity inherits from all the supertypes above it. The answer is the same
