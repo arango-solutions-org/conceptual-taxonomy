@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fixes wrong answers when an existing parent is itself a child**, such as `Account` over
+  `FinancialAccount` over `CheckingAccount`, each with its own table. The edge between the two
+  parents was missing, and properties of one subclass were reported as shared by all of them,
+  which makes an aggregate over them silently wrong. If the caller also reported indirect
+  parents, a spurious `Account_2` appeared.
+  **Output changes for such schemas:** `members` now lists the entities at the bottom, not the
+  intermediate parent.
+- **Fixes a `TypeError`** when entities hold the same keys, or when no child of a parent is in the
+  bundle. Entities with the same keys are no longer proposed as each other's subclasses.
 - **Releases are published from GitHub.** A pushed `vX.Y.Z` tag tests, builds and publishes to
   PyPI (`docs/RELEASING.md`). 0.1.0 and 0.1.1 were uploaded with the local script, before the project had
   a repository.

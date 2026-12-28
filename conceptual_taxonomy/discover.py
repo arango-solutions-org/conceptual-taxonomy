@@ -56,6 +56,8 @@ class _Group:
     discriminator: dict[str, Any] | None = None
     intent: frozenset[str] = frozenset()
     evidence: dict[str, Any] | None = None
+    #: How many explicit parents are above this one. Orders groups with the same extent.
+    depth: int = 0
 
 
 def _coerce(items: Any, cls: type) -> list[Any]:
@@ -161,6 +163,57 @@ def _shared_key_groups(containment: list[KeyContainment], threshold: float) -> l
     ]
 
 
+def _resolve_nesting(groups: list[_Group]) -> list[_Group]:
+    """Express every explicit group's extent in leaf entities.
+
+    A parent can itself be a child: ``Account`` over ``FinancialAccount`` over
+    ``CheckingAccount``. Parents are classes, not members (``_normalized_view`` drops them),
+    so one left inside another's extent would lose its own edge upwards and be missing from
+    what the members share. Replacing it by the entities below it makes the extents nest,
+    which is what places one class under the other.
+
+    Entities that contain each other hold the same keys. Neither is then the parent, so those
+    links are dropped.
+    """
+    descendants = _descendants(groups)
+    kept: list[_Group] = []
+    for group in groups:
+        parent = group.parent_entity
+        if parent:
+            group.extent = frozenset(
+                m for m in group.extent if m != parent and parent not in descendants.get(m, ())
+            )
+        if len(group.extent) >= 2:
+            kept.append(group)
+
+    # Recomputed: only a group still here makes its parent a class. Any other name is a leaf.
+    descendants = _descendants(kept)
+    for group in kept:
+        reached = group.extent.union(*(descendants.get(m, frozenset()) for m in group.extent))
+        group.extent = frozenset(m for m in reached if m not in descendants)
+        group.depth = sum(group.parent_entity in below for below in descendants.values())
+    return kept
+
+
+def _descendants(groups: list[_Group]) -> dict[str, frozenset[str]]:
+    """Each explicit parent, with every entity below it at any depth."""
+    children: dict[str, set[str]] = {}
+    for group in groups:
+        if group.parent_entity:
+            children.setdefault(group.parent_entity, set()).update(group.extent)
+
+    out: dict[str, frozenset[str]] = {}
+    for parent in children:
+        seen: set[str] = set()
+        stack = [parent]
+        while stack:
+            for child in children.get(stack.pop(), set()) - seen:
+                seen.add(child)
+                stack.append(child)
+        out[parent] = frozenset(seen)
+    return out
+
+
 def _merge_explicit(groups: list[_Group]) -> list[_Group]:
     """Fold a discriminator and a shared-key group over the same parent into one.
 
@@ -182,6 +235,7 @@ def _merge_explicit(groups: list[_Group]) -> list[_Group]:
             container=existing.container or group.container,
             discriminator=existing.discriminator or group.discriminator,
             evidence={**(existing.evidence or {}), **(group.evidence or {})},
+            depth=existing.depth,
         )
         merged[key] = combined
 
@@ -254,7 +308,7 @@ def discover_abstractions(
 
     schema = load_schema(bundle)
     disc_groups, discriminator_fields = _discriminator_groups(schema, discs)
-    explicit = _merge_explicit(disc_groups + _shared_key_groups(containment, 0.9))
+    explicit = _merge_explicit(_resolve_nesting(disc_groups + _shared_key_groups(containment, 0.9)))
 
     # Normalize the layout first, *then* measure boilerplate against it — measuring on the
     # raw bundle gives a different answer per encoding and breaks layout invariance.
@@ -291,7 +345,7 @@ def discover_abstractions(
                 intent=concept.intent,
             )
         )
-    groups.sort(key=lambda g: (-len(g.extent), sorted(g.extent)))
+    groups.sort(key=lambda g: (-len(g.extent), sorted(g.extent), g.depth))
 
     # Give every group its intent the same way, whatever mechanism produced it. Explicit
     # groups arrive without one, and deriving theirs differently would let the physical
@@ -342,19 +396,18 @@ def _assemble(
     classes: list[AbstractClass] = []
     edges: list[SubClassEdge] = []
 
-    def smallest_container(extent: frozenset[str], *, strict_of: frozenset[str] | None = None):
-        best: tuple[_Group, str] | None = None
-        for group, name in named:
-            if strict_of is not None and not (strict_of < group.extent):
-                continue
-            if strict_of is None and not extent <= group.extent:
-                continue
-            if best is None or len(group.extent) < len(best[0].extent):
-                best = (group, name)
-        return best
+    def closest(holders: list[tuple[_Group, str]]) -> tuple[_Group, str] | None:
+        """The most specific class: fewest members, then furthest down."""
+        return min(holders, key=lambda h: (len(h[0].extent), -h[0].depth), default=None)
 
     for group, name in named:
-        parent = smallest_container(group.extent, strict_of=group.extent)
+        parent = closest(
+            [
+                (g, n)
+                for g, n in named
+                if group.extent < g.extent or (group.extent == g.extent and g.depth < group.depth)
+            ]
+        )
         if parent is not None:
             edges.append(
                 SubClassEdge(
@@ -366,7 +419,7 @@ def _assemble(
             )
 
     for entity in sorted(analysable):
-        holder = smallest_container(frozenset({entity}))
+        holder = closest([(g, n) for g, n in named if entity in g.extent])
         if holder is not None:
             edges.append(
                 SubClassEdge(
@@ -387,11 +440,7 @@ def _assemble(
         # Uniform for every mechanism: what all members share in the normalized view.
         # Deriving an explicit parent's shared set from its own columns instead would
         # reintroduce the layout dependence normalization just removed.
-        full_intent = (
-            set.intersection(*[set(analysable[m]) for m in members if m in analysable])
-            if members
-            else set()
-        )
+        full_intent = group.intent
 
         # Best-effort suppression: drop boilerplate from the reported shared set only while
         # enough real properties remain. When the schema offers no contrast — every entity
