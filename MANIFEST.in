@@ -1,3 +1,4 @@
 # What the tests read, so they can be run from the sdist.
 recursive-include fixtures *.json *.md
 include scripts/publish.sh
+include docs/SPEC.md

@@ -133,11 +133,3 @@ def search(
     ]
     # Largest extents first (most general concepts first), then lexicographic for stability.
     return sorted(out, key=lambda c: (-len(c.extent), sorted(c.extent))), truncated
-
-
-def immediate_parent(target: Concept, candidates: list[Concept]) -> Concept | None:
-    """Smallest concept strictly containing ``target``'s extent — its lattice parent."""
-    supersets = [c for c in candidates if target.extent < c.extent]
-    if not supersets:
-        return None
-    return min(supersets, key=lambda c: (len(c.extent), sorted(c.extent)))

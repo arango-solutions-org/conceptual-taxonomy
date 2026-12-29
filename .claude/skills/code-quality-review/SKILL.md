@@ -71,14 +71,8 @@ Put scratch scripts outside the repository.
 Above all, **copies that have already drifted**: a rule applied in one and missing in its
 twin. **Leads:**
 
-- name normalization: `norm` inside `_match_entities_to_values` (`discover.py`) and
-  `normalize_field` (`normalize.py`);
 - a group's intent, computed in `discover_abstractions` and again in `_assemble`;
-- `head_noun`, called with `min_head_noun_len` in `_assemble` and without it in `_score`;
-- `evidence["suppressedBoilerplate"]`, set in `_score` and overwritten in `_assemble`;
-- finding the smallest containing group: `smallest_container` in `_assemble`, and
-  `immediate_parent` in `fca.py`, which nothing called when this was written;
-- dead weight: `Schema.property_order` and `Schema.props`.
+- the rule for the closest containing class, in `_assemble`, against SPEC §6.
 
 ### 2. Hardwired values
 
@@ -91,7 +85,7 @@ is fine. The sharpest findings are **a value and a copy of it that can disagree*
 - the confidence increments, penalty, floor and ceiling in `_score` and `_assemble`,
   beside the named table `_MECHANISM_CONFIDENCE`;
 - defaults repeated in `fca.concepts`, `head_noun` and `TaxonomyOptions`;
-- `TaxonomyOptions.max_depth`: whether anything reads it;
+- any `TaxonomyOptions` field: whether anything reads it;
 - the version in `pyproject.toml`, `conceptual_taxonomy/__init__.py`, the top entry of
   `CHANGELOG.md` and the status lines in `docs/`.
 
@@ -130,20 +124,16 @@ no longer matches. `README.md` matters most, because it is also the PyPI page. T
 docstrings, `docs/SPEC.md`, `fixtures/README.md`, and the latest part of `CHANGELOG.md`.
 Released changelog entries are history: do not rewrite them. **Leads:**
 
-- the boilerplate threshold in SPEC §4.2 against its own preamble and `TaxonomyOptions`;
-- how many encodings SPEC §3 says there are, in its heading, its text and its table;
-- how many tests each document claims;
-- result types and options in the SPEC §8 sketch;
-- `docs/RELEASING.md` against `release.yml` and `scripts/publish.sh`, and the range of
-  lines the script's `--help` prints;
-- the version and "next decision" text in `docs/CROSS-REPO-PLAN.md`.
+- every "Not met yet" in the SPEC: whether it is still true;
+- the defaults and result types named in SPEC §4 and §8, and in the README;
+- the workflow that `scripts/publish.sh` calls the recommended release path;
+- counts of tests or encodings written into prose.
 
 Check the guarantees as claims, not prose, by running them:
 
 - **Same input, same output.** Run in separate processes with different `PYTHONHASHSEED`
   values, on shuffled entities, and on a bundle large enough to reach `max_concepts`. A
-  repeat inside one process proves nothing about set ordering. **Lead:** when this was
-  written, output varied by hash seed once the cap was reached.
+  repeat inside one process proves nothing about set ordering.
 - **`merge_into` is additive.** Include merging twice, and a bundle that already carries
   subclass edges.
 - **Unmeasured constraints are `None`, never `False`.**
@@ -166,10 +156,8 @@ agree.
 
 `docs/SPEC.md` is the contract, and two other libraries build against it. Judge it as one:
 
-- **Spec to code.** Every rule is implemented, or marked as not implemented. **Leads:**
-  shard-family skipping and `evidence.rejectedParents` (§6), mechanism precedence between
-  conflicting parents (§6), the shared-vocabulary signal (§4.2), and `source: "llm"` on
-  renamed classes (§4.4).
+- **Spec to code.** Every rule is implemented, or marked **Not met yet**. **Lead:** precedence
+  between overlapping parents, and `evidence.rejectedParents` (§6).
 - **Code to spec.** Behaviour a consumer relies on is stated there: `evidence.lowContrast`,
   `max_concepts`, the `subClassOfProposals` key.
 - **Spec to test.** Walk the ten acceptance criteria in §9 and name the test for each, or

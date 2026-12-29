@@ -33,9 +33,9 @@ expected result.
 Designed as a companion to
 [`arango-schema-analyzer`](https://pypi.org/project/arangodb-schema-analyzer/) and
 [`relational-schema-analyzer`](https://pypi.org/project/relational-schema-analyzer/), which
-already emit the same `{conceptualSchema, physicalMapping, metadata}` bundle shape. Neither
-discovers abstractions today, and the logic is identical for both — so it lives here rather
-than being written twice.
+emit the same `{conceptualSchema, physicalMapping, metadata}` bundle shape. Both use this library
+through their `taxonomy` extra. The logic is identical for both, so it lives here rather than
+being written twice.
 
 ## Why one implementation and not two
 
@@ -66,12 +66,13 @@ Four mechanisms; the first three are deterministic and need no LLM.
 Concept analysis yields a genuine lattice, so multi-level taxonomies come out multi-level:
 `Account → FinancialAccount → Checking` alongside `Account → InsuranceAccount`.
 
-Mechanism 4.4 may only **rename or subdivide** what the deterministic mechanisms produced — it
+Mechanism 4.4 may only **rename** what the deterministic mechanisms produced — it
 can never introduce a class none of them proposed.
 
 ## Output is proposals, not facts
 
-Every class and edge carries `mechanism`, `confidence`, and `evidence`, and `merge_into` is
+Every class and edge carries `mechanism` and `confidence`, every class also `evidence`, and
+`merge_into` is
 additive and reversible. Consumers are expected to arbitrate: schema-derived taxonomy will
 compete with taxonomy extracted from documents and from cross-ontology alignment, and
 resolving those conflicts — cycle detection, disjointness checking, human curation — belongs
@@ -101,6 +102,9 @@ unsatisfiable ontologies.
 
 ## Known limits
 
+- **A guessed class can displace a declared one.** When a synthesized class overlaps an existing
+  supertype without lying inside it, some of the supertype's children can lose their edge path to it.
+  They are still in its `members`, so read those for a declared hierarchy.
 - **A class needs at least 3 shared properties** (`min_abstraction_intent`). Four entities
   sharing only `{id, balance}` will not produce a parent — the evidence is too thin to
   separate a real abstraction from "these happen to be tables."

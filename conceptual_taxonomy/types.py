@@ -48,7 +48,6 @@ class TaxonomyOptions:
     audit_columns: Collection[str] = AUDIT_COLUMNS
     #: Minimum length of a shared head noun (``Account``) for it to name a concept.
     min_head_noun_len: int = 3
-    max_depth: int = 6
     #: Most sibling abstractions considered, so a pathological schema cannot explode. The most
     #: general are kept, and ``TaxonomyResult.truncated`` says that some may be missing.
     max_concepts: int = 512

@@ -337,8 +337,8 @@ def discover_abstractions(
     """Find class abstractions in a conceptual schema bundle.
 
     Pure function: no database access, no I/O, deterministic for a given input.
-    Output is *proposals* (SPEC §5.1) — every class and edge carries mechanism,
-    confidence, and evidence so a consumer can arbitrate or reject it.
+    Output is *proposals* (SPEC §5.1): every class and edge carries mechanism and
+    confidence, every class also evidence, so a consumer can arbitrate or reject it.
 
     Raises ``TypeError``, naming the item, for an input of the wrong shape (SPEC §2).
     """

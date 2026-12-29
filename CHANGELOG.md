@@ -22,6 +22,10 @@
 - **Placeholder names no longer come from audit columns or boilerplate** if there is a better
   property: `ClassByDueDate`, not `ClassByCreatedAt`. **Generated class names change.**
 - `min_head_noun_len` now also applies to `evidence.headNoun` and the confidence it adds.
+- **Removes `TaxonomyOptions.max_depth`**, which nothing ever read. Passing it is now a `TypeError`.
+- The spec no longer promises what was never built: a shared-vocabulary signal, `source: "llm"`,
+  evidence on edges, and skipping shard families, which is the caller's job. It marks precedence
+  between overlapping parents as not met yet.
 - **Fixes unrelated tables being grouped by their audit columns.** `id`, `created_at` and
   `updated_at` on every table were enough shared properties for a class, so a schema grew a false
   root, and any two tables with one more column in common became a class. In larger schemas these

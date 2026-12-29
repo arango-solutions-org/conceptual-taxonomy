@@ -36,7 +36,7 @@ for arg in "$@"; do
   case "$arg" in
     --test)  TARGET="testpypi" ;;
     --check) UPLOAD=0 ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,/^set /{/^#/p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown arg: $arg (see --help)" >&2; exit 2 ;;
   esac
 done

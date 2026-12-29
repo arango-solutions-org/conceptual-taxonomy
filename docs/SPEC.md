@@ -1,21 +1,10 @@
 # Spec — `conceptual-taxonomy`
 
-**Status:** IMPLEMENTED (v0.1.0.dev0) — mechanisms 4.1, 4.2, 4.3, 4.3.1 and the 4.4 hook are
-in `conceptual_taxonomy/`, validated by the eight-encoding fixture set in `fixtures/`.
+**Status:** implemented, except where a rule says **Not met yet**. The version is in
+`pyproject.toml`, and what changed when is in `CHANGELOG.md`.
 **Purpose:** Discover class abstractions (`rdfs:subClassOf` hierarchies) in a conceptual
 schema bundle, independently of whether that bundle came from a relational database or from
 ArangoDB.
-
-**Two corrections the implementation forced**, both now reflected below:
-
-- **§6 precedence** — suppressing a candidate by *claiming* an explicit parent's children
-  loses every intermediate layer. Suppress by extent equality instead.
-- **§4.2 boilerplate** — frequency must be measured on the *normalized* view (after an
-  explicit parent's properties are pushed down into its children), never on the raw bundle.
-  A class-table layout stores `createdAt` only on the parent while a concrete-table layout
-  stores it on all four children, so raw frequency differs per encoding and breaks layout
-  invariance. The threshold is also 0.9, not 0.6 — a property on two thirds of entities is a
-  genuine shared property.
 
 ---
 
@@ -31,7 +20,7 @@ their property sets, and their relationships. It never touches AQL, SQL, a conne
 physical schema. There is no paradigm-specific logic in it at all.
 
 Implementing it twice would therefore duplicate pure logic across two repos — and the
-duplication has a **correctness** failure mode, not merely a maintenance one. §4.3 below
+duplication has a **correctness** failure mode, not merely a maintenance one. §5 below
 requires splitting an abstraction's properties into those present on *every* subclass and
 those present on only some. Aggregates over the first kind are sound; aggregates over the
 second silently under-report. Two implementations will drift on that boundary, and the drift
@@ -94,11 +83,11 @@ Three cases are legitimate and do not raise:
 
 ---
 
-## 3. The requirement: one taxonomy, four physical encodings
+## 3. The requirement: one taxonomy, eight physical encodings
 
 The same conceptual taxonomy — `Account` over `{Checking, Savings, Mortgage, Insurance}`,
-sharing `{accountId, name, description, balance}` — is encoded at least four ways across the
-two paradigms:
+sharing `{accountId, name, description, balance}` — is encoded in at least eight ways across
+the two paradigms:
 
 | # | Paradigm | Encoding |
 |---|---|---|
@@ -130,9 +119,11 @@ in three ways:
    specialization constraints — *disjoint vs. overlapping*, *total vs. partial* — and they are
    the only warranted route to `owl:disjointWith` and covering axioms in this pipeline.
 
-**Layout invariance is the headline requirement.** All six encodings of the same taxonomy
-must produce an **identical** `conceptualSchema` — same classes, same subclass edges, same
-`sharedProperties` / `partialProperties` — differing only in `realizations`. If two
+**Layout invariance is the headline requirement.** All eight encodings of the same taxonomy
+must produce the same classes, the same subclass edges, and the same `sharedProperties` /
+`partialProperties`. Only the fields that describe the storage, or how sure the evidence makes
+us, may differ: `realizations`, `synthesized`, `discriminator`, `mechanism`, `confidence`,
+`disjoint`, `complete`, `uncoveredFraction`, and the `unmatched…` lists in `evidence`. If two
 encodings diverge conceptually, the conceptual layer is leaking physical structure and the
 library has failed its purpose.
 
@@ -144,10 +135,9 @@ loses the distinction that makes "all my banking accounts" answerable.
 
 ## 4. Mechanisms
 
-Mechanisms 1–3 are deterministic and run without an LLM. Mechanism 4 may only **rename or
-subdivide** what 1–3 produced; it may never introduce a class no deterministic mechanism
-proposed. This preserves both analyzers' documented graceful degradation to baseline
-inference with no provider configured.
+Mechanisms 1–3 are deterministic and run without an LLM. Mechanism 4 may only **rename** what
+1–3 produced; it may never introduce a class no deterministic mechanism proposed. This preserves
+both analyzers' documented graceful degradation to baseline inference with no provider configured.
 
 ### 4.1 Discriminator-value taxonomy (deterministic)
 
@@ -170,19 +160,15 @@ Both analyzers already enumerate discriminator values — ASA in
 `type_detection.py::_type_values_for_field`, RSA when classifying single-table inheritance.
 Callers pass the enumeration in; the library does not rediscover it.
 
-It is arguably a present defect in ASA that `LABEL` entities are emitted as siblings with no
-common parent.
-
 ### 4.2 Sibling abstraction discovery (deterministic)
 
-Covers encodings **#3** and **#5** — the case neither analyzer handles today, and the one
-that motivated this library.
+Covers encodings **#3** and **#5**, the case that motivated this library.
 
 Use **formal concept analysis** over the (entity × property) incidence relation. Each closed
 concept is an (extent, intent) pair — a set of entities and the properties they all share.
 This yields the multi-level lattice §3 requires, rather than a flat parent. Entity counts are
-tens to low hundreds, so the lattice is cheap; bound it with `MIN_ABSTRACTION_EXTENT`
-(default 2) and `MIN_ABSTRACTION_INTENT` (default 3).
+tens to low hundreds, so the lattice is cheap; bound it with `min_abstraction_extent`
+(default 2) and `min_abstraction_intent` (default 3).
 
 The number of concepts can still be exponential, so at most `max_concepts` (default 512) are kept.
 Those are the most general the search found: most entities first, then most shared properties. An
@@ -197,15 +183,22 @@ of the *sorted property-name set*, grouping only structurally **identical** coll
 collections with distinct differentia land in four buckets and never group. That is correct:
 shard-family members are interchangeable and the shipped UNION guidance depends on it;
 taxonomy members are **not** interchangeable. The two must remain separate detectors, and
-§6 requires abstraction discovery to skip entities already claimed by a shard family.
+the caller leaves shard-family members out of the bundle (§6).
 
-**Boilerplate suppression is load-bearing.** Properties on most entities in the schema
-(`_key`, `id`, `name`, `created_at`, `updated_at`, `tenant_id`) carry almost no evidence.
-Without down-weighting, every entity joins one enormous spurious concept. Weight each
-property by inverse entity frequency and drop those above
-`ABSTRACTION_BOILERPLATE_FRACTION` (default 0.6) from the intent.
+**Boilerplate is left out when reporting.** A property on more than `boilerplate_fraction`
+(default 0.9) of all entities says little about any one class, so it is removed from
+`sharedProperties` and listed in `evidence.suppressedBoilerplate`. The threshold is high on
+purpose: a property on two thirds of the entities is a genuine shared property. Two rules, each
+the fix for a real bug:
 
-**Audit columns do not count towards `MIN_ABSTRACTION_INTENT`.** With `id`, `created_at` and
+- **Measure it on the normalized view**, after an explicit parent's properties are pushed down into
+  its children, never on the raw bundle. A class-table layout stores `createdAt` only on the
+  parent, a concrete-table layout on every child, so raw frequency depends on the encoding.
+- **Do not remove it before the concept analysis.** In a schema that is mostly one taxonomy, the
+  shared core is on every entity, and removing it deletes the evidence for the class. If too few
+  properties would be left, all are reported, with `evidence.lowContrast` and a lower confidence.
+
+**Audit columns do not count towards `min_abstraction_intent`.** With `id`, `created_at` and
 `updated_at` on every entity, the floor of three was met before two entities shared anything real:
 unrelated tables got a common parent, and one coincidental column made any pair a class. A
 property is left out of the count when it is boilerplate by frequency **and** its name is in
@@ -222,21 +215,15 @@ Audit columns whose names are not in the list still count. A caller can extend t
   deterministically with no LLM involvement.
 - **Shared relationship participation** — all members relate to the same target entity
   (every account → `Customer`, → `Transaction`).
-- **Shared discriminator vocabulary** — a hybrid layout where sibling entities and a
-  discriminated entity draw type values from one vocabulary.
 
 ### 4.3 Shared-key subsumption and explicit specialization (deterministic)
 
 Covers encodings **#2**, **#6**, **#7**, and **#8**.
 
-RSA already implements the base relational case: `_is_shared_pk_fk` in `baseline.py` detects a
-single-column PK that is itself an FK and emits `entity["subClassOf"]`. That logic moves here
-so both analyzers share it, and so its output participates in the same lattice as 4.1 and 4.2
-rather than being a parallel channel that produces a second, inconsistent hierarchy.
-
-The Arango analogue: a collection whose `_key` set is a subset of another collection's. The
-caller supplies the containment measurement (it needs DB access); the library consumes the
-ratio.
+The relational case is a primary key that is itself a foreign key. The Arango analogue is a
+collection whose `_key` set is a subset of another collection's. The caller supplies the ratio
+as a `KeyContainment`, since finding it takes declared constraints or database access. A ratio of
+at least 0.9 makes the child a subtype.
 
 **Explicit specialization (#7 / #8) is the shared-PK signal plus a discriminator on the
 parent, and the two corroborate each other strongly.** When a supertype's discriminator yields
@@ -278,24 +265,21 @@ carries one value, so the subclasses are disjoint, and complete if every value h
 holds only for entities known to be that container's rows: stored in it, or named by the caller.
 A value without an entity leaves `complete: null`, since rows with it may or may not exist.
 
-### 4.4 Naming and intermediate-layer validation (LLM, optional)
+### 4.4 Naming (LLM, optional)
 
-Two jobs the deterministic layer genuinely cannot do:
-
-1. **Naming** a concept when morphology gives nothing — a `{balance, accountNumber}` intent
-   over entities with unrelated names.
-2. **Validating intermediate groupings** — that `{Checking, Savings, Brokerage}` vs
-   `{Insurance}` is a meaningful `FinancialAccount` split and not an artifact of which
-   differentia happen to co-occur.
+Naming a concept when morphology gives nothing, such as a `{balance, accountNumber}` intent over
+entities with unrelated names, is the one job the deterministic layer cannot do.
 
 Without a namer, a concept whose head noun is missing or taken gets a placeholder that names one
 property, `AccountByRoutingNumber`. It is the alphabetically first one that a class above does not
 have. Boilerplate is used only if there is nothing better, and names in `audit_columns` last of all.
 
-The library defines the prompt contract and the result shape; it does **not** ship a provider.
-Callers inject a `Namer` callable, so ASA and RSA each reuse their own provider stack,
-redaction, and confidence gating. Results are tagged `source: "llm"` per the element-level
-provenance contract both analyzers already implement.
+The library does **not** ship a provider. Callers inject a `Namer(members, properties, context) ->
+str | None`, so ASA and RSA each reuse their own provider stack, redaction, and confidence gating.
+It is called for each class that is not an entity already; `None` or a blank keeps the
+deterministic name, and a name that is taken gets a number. `source` stays `"baseline"` for a
+renamed class: the class was found deterministically, only its name was not. A caller that has to
+record where the name came from knows what its own namer returned.
 
 ---
 
@@ -353,9 +337,9 @@ Absence of evidence must not read as evidence of absence.
 
 ### 5.1 Output is proposals, not facts
 
-Every abstraction and every subclass edge carries `source`, `confidence`, `mechanism`, and
-`evidence`, and consumers **must** be able to treat them as revisable proposals rather than
-committed axioms. This is a hard requirement, not a convenience.
+Every abstraction and every subclass edge carries `source`, `confidence` and `mechanism`, an
+abstraction also `evidence`, and consumers **must** be able to treat them as revisable proposals
+rather than committed axioms. This is a hard requirement, not a convenience.
 
 The reason is `arango-ontoextract`, which is the eventual downstream for these ontologies. It
 merges schema-derived taxonomy with two other sources of `subClassOf` — LLM extraction from
@@ -376,8 +360,7 @@ Consequences for this library:
   result is truncated (§4.2), it has `conceptualSchema.abstractClassesTruncated: true`.
 - Rejected proposals are the caller's to remember. This library is stateless and must produce
   identical output for identical input regardless of prior curation; suppression of
-  previously-rejected proposals is the consumer's responsibility, applied on the way in via
-  `options` or on the way out.
+  previously-rejected proposals is the consumer's responsibility, applied to the output.
 
 The corollary is that this library never performs consistency checking. A proposal that
 creates a cycle or contradicts a disjointness axiom is the arbitration layer's problem — the
@@ -400,13 +383,20 @@ the single property that most justifies one shared implementation.
 
 - Same input bundle → byte-equal output (excluding any caller-supplied timestamp). Both
   analyzers carry an explicit determinism guarantee; this library must not weaken it.
-- Stable ordering everywhere: sort concepts by (extent size desc, name asc), members by name.
-- **Skip entities already grouped into a shard family** (ASA `physicalMapping.shardFamilies`).
-  A family satisfies the FCA criteria and would otherwise produce a duplicate abstraction
-  competing with the family class.
+- Stable ordering everywhere: classes by number of members, largest first, then by
+  the members' names; members and properties by name.
+- **Leaving out shard-family members is the caller's job.** A family (ASA
+  `physicalMapping.shardFamilies`) satisfies the FCA criteria and would otherwise produce a
+  duplicate abstraction competing with the family class. This library does not read
+  `shardFamilies`; ASA removes the members before it calls.
 - Mechanisms 4.1–4.3 contribute edges to **one** lattice; conflicting parents for the same
   entity are resolved by mechanism precedence (4.3 > 4.1 > 4.2) with the loser retained in
   `evidence.rejectedParents` rather than dropped silently.
+
+  **Not met yet.** The parent is the class with the fewest members, whatever found it. When a
+  synthesized class overlaps an existing supertype without lying inside it, some of the supertype's
+  children can lose their edge path to it. They are still in its `members`. `rejectedParents` is
+  never emitted.
 - **An existing supertype always beats a synthesized one — but suppress by extent, not by
   claiming entities.** Where encoding #7 or #8 supplies a real parent, mechanism 4.2 must not
   emit a competing synthesized parent over the same extent. Drop a candidate concept **only
@@ -453,26 +443,32 @@ following the same "copy now, converge later" pattern RSA recorded in DESIGN §9
 
 ---
 
-## 8. Public API (sketch)
+## 8. Public API
 
 ```python
-from conceptual_taxonomy import discover_abstractions, TaxonomyOptions
+from conceptual_taxonomy import TaxonomyOptions, discover_abstractions
 
 result = discover_abstractions(
-    bundle,  # or conceptual_schema=..., physical_mapping=...
-    discriminators=...,  # caller-supplied, mechanism 4.1
-    key_containment=...,  # caller-supplied ratios, mechanism 4.3
+    bundle,
+    discriminators=...,  # list of Discriminator, mechanism 4.1
+    key_containment=...,  # list of KeyContainment, mechanism 4.3
+    measurements=...,  # list of SpecializationMeasurement, §4.3.1
     options=TaxonomyOptions(),
     namer=None,  # optional LLM callable, mechanism 4.4
 )
-result.abstract_classes  # list[dict]
-result.subclass_edges  # list[dict]
-result.merge_into(bundle)  # additive; never mutates existing entities' semantics
+result.abstract_classes  # list[AbstractClass]
+result.subclass_edges  # list[SubClassEdge]
+result.truncated  # bool, §4.2
+result.to_json()  # the shape in §5
+result.merge_into(bundle)  # additive; returns a new bundle, §5.1
 ```
 
+The three lists accept dicts of the same fields too. `merge_into` adds the classes that are
+not entities yet to `conceptualSchema.entities`, and everything found to
+`conceptualSchema.abstractClasses` and `conceptualSchema.subClassOfProposals`.
+
 `TaxonomyOptions`: `min_abstraction_extent`, `min_abstraction_intent`,
-`boilerplate_fraction`, `min_head_noun_len`, `max_depth`, `max_concepts`,
-`audit_columns`.
+`boilerplate_fraction`, `audit_columns`, `min_head_noun_len`, `max_concepts`.
 
 ---
 
@@ -481,16 +477,15 @@ result.merge_into(bundle)  # additive; never mutates existing entities' semantic
 One canonical account taxonomy expressed in all eight encodings of §3, as eight input bundles.
 
 1. **Layout invariance.** All eight produce identical `abstractClasses` and `subClassOf`,
-   modulo `realizations`, `synthesized`, and the constraint fields that only encoding #7/#8
-   can measure. This is the headline test.
+   except for the fields §3 allows to differ. This is the headline test.
 2. **Aggregate soundness.** `balance` lands in `sharedProperties`; `monthlyPayment` lands in
    `partialProperties` with `presentOn: ["MortgageAccount"]`.
 3. **Boilerplate rejection.** A bundle whose entities share only `{_key, name, created_at}`
    and nothing else produces **no** abstraction.
 4. **Depth.** The banking/insurance split produces `FinancialAccount` as an intermediate
    layer, not a flat `Account` parent.
-5. **Shard-family non-interference.** A bundle containing both a shard family and a genuine
-   taxonomy yields exactly one abstraction, not two competing ones.
+5. **Shard-family non-interference** is the caller's to test, since the caller removes the
+   members (§6).
 6. **Determinism.** Repeated runs and shuffled input entity order produce byte-equal output.
 7. **No competing parent.** Encoding #7 yields exactly one `Account` class — the supertype
    table, `synthesized: false` — and **no** synthesized parent over the same extent (§6).
@@ -503,24 +498,17 @@ One canonical account taxonomy expressed in all eight encodings of §3, as eight
 10. **Proposal integrity (§5.1).** `merge_into` on a bundle that already carries subclass
     edges adds proposals without rewriting or removing any existing edge.
 
-Fixtures live here and are consumed by both analyzers' test suites, so a divergence in either
-consumer fails against the same expectations.
+The fixtures are in `fixtures/account-taxonomy.json`, with the expected answer.
 
 ---
 
-## 10. Open decisions
+## 10. Decisions
 
-- **Package name.** `conceptual-taxonomy` is a placeholder. Alternatives:
-  `schema-abstractions`, `conceptual-abstractions`.
-- **Are abstract classes emitted into `conceptualSchema.entities`, or a separate block?**
-  Emitting as entities makes existing consumers pick them up free, but risks a naive consumer
-  treating `Account` as a queryable table/collection and finding none.
-  *Recommendation: `conceptualSchema.entities` with `abstract: true` and no
-  `physicalMapping.entities` entry — the absent mapping is the natural signal. Both analyzers'
-  mapping-grounding validators must be taught to expect it rather than flag it ungrounded.*
-- **Does the library own the `aql_class_extent` / SQL-view equivalent?** No — extent
-  compilation is paradigm-specific and belongs in each analyzer's mapping class. The library
-  supplies `realizations`; the analyzer compiles it.
+- **Abstract classes are emitted into `conceptualSchema.entities`** with `abstract: true` and no
+  `physicalMapping.entities` entry, so existing consumers pick them up. The absent mapping is the
+  signal that there is no table or collection to query.
+- **Extent compilation belongs to the analyzers.** The library supplies `realizations`; ASA's
+  `aql_class_extent`, for example, compiles them.
 - **Versioning.** Both analyzers are pre-1.0 and pin their dependencies. This adds a third
   version to coordinate; the mitigation is that its input is a frozen bundle shape, so it
   changes far less often than either analyzer.
