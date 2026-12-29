@@ -17,9 +17,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from . import fca
+from .inputs import read_items
 from .naming import distinguishing_name, head_noun, split_words, unique_name
 from .normalize import (
     Schema,
+    audit_names,
     audit_properties,
     boilerplate_properties,
     load_schema,
@@ -64,19 +66,6 @@ class _Group:
     complete: bool | None = None
 
 
-def _coerce(items: Any, cls: type) -> list[Any]:
-    out: list[Any] = []
-    for item in items or []:
-        if isinstance(item, cls):
-            out.append(item)
-        elif isinstance(item, dict):
-            try:
-                out.append(cls(**item))
-            except TypeError:
-                continue
-    return out
-
-
 def _match_entities_to_values(
     values: list[str], candidates: list[str], explicit: dict[str, str]
 ) -> dict[str, str]:
@@ -118,13 +107,13 @@ def _match_entities_to_values(
 
 def _discriminator_groups(
     schema: Schema, discriminators: list[Discriminator], keyed: dict[str, set[str]]
-) -> tuple[list[_Group], set[str]]:
+) -> tuple[list[_Group], dict[str, set[str]]]:
+    """The groups, and for each entity the fields that only tag its type."""
     groups: list[_Group] = []
-    discriminator_fields: set[str] = set()
+    tags: dict[str, set[str]] = {}
     below = _descendants(keyed)
 
     for disc in discriminators:
-        discriminator_fields.add(disc.field)
         # A name alone does not make an entity a subtype: ``comment.target_type`` lists
         # ``customer`` and ``product``, which are no kind of comment. The entity must also be
         # stored in the container (§4.1) or keyed on the parent (§4.3). One whose container
@@ -134,8 +123,16 @@ def _discriminator_groups(
         unknown = {n for n in schema.names() if schema.container(n) is None}
         pool = [n for n in schema.names() if n in related | unknown and n != disc.parent_entity]
 
-        mapping = _match_entities_to_values(disc.values, pool, disc.entities)
+        # The caller's mapping is a fact, so a value it covers is never matched by name. The
+        # entity may be missing from the bundle, as when an analyzer has set aside a shard
+        # family. It is then no member, and its value counts as unmatched.
+        given = {v: n for v, n in disc.entities.items() if n in schema.entity_properties}
+        open_values = [v for v in disc.values if v not in disc.entities]
+        mapping = _match_entities_to_values(open_values, pool, given)
         members = frozenset(mapping.values())
+        # The same name in an unrelated table is an ordinary property there.
+        for name in related | members | {disc.parent_entity or ""}:
+            tags.setdefault(name, set()).add(normalize_field(disc.field))
         if len(members) < 2:
             continue
         # Entities that no discriminator value names, and values that name no entity, are both
@@ -173,13 +170,17 @@ def _discriminator_groups(
                 complete=True if rows_of_container and not unmatched_values else None,
             )
         )
-    return groups, discriminator_fields
+    return groups, tags
 
 
-def _keyed_children(containment: list[KeyContainment], threshold: float) -> dict[str, set[str]]:
+def _keyed_children(
+    schema: Schema, containment: list[KeyContainment], threshold: float
+) -> dict[str, set[str]]:
     """Each parent, with the entities whose keys are (nearly) all among its own."""
     by_parent: dict[str, set[str]] = {}
     for item in containment:
+        if item.child not in schema.entity_properties:
+            continue
         if item.ratio is not None and item.ratio >= threshold:
             by_parent.setdefault(item.parent, set()).add(item.child)
     return by_parent
@@ -293,7 +294,7 @@ def _combine(found: list[_Group]) -> _Group:
 
 
 def _normalized_view(
-    schema: Schema, groups: list[_Group], discriminator_fields: set[str]
+    schema: Schema, groups: list[_Group], tags: dict[str, set[str]]
 ) -> dict[str, frozenset[str]]:
     """The layout-neutral view every later step works from.
 
@@ -305,9 +306,8 @@ def _normalized_view(
     2. Drop explicit parents from the object set — they are already placed as classes, and
        leaving them in creates a spurious concept spanning a parent and its own children.
     """
-    drop = {normalize_field(f) for f in discriminator_fields}
     base = {
-        name: frozenset(p for p in props if normalize_field(p) not in drop)
+        name: frozenset(p for p in props if normalize_field(p) not in tags.get(name, ()))
         for name, props in schema.entity_properties.items()
     }
 
@@ -339,20 +339,26 @@ def discover_abstractions(
     Pure function: no database access, no I/O, deterministic for a given input.
     Output is *proposals* (SPEC §5.1) — every class and edge carries mechanism,
     confidence, and evidence so a consumer can arbitrate or reject it.
+
+    Raises ``TypeError``, naming the item, for an input of the wrong shape (SPEC §2).
     """
     options = options or TaxonomyOptions()
-    discs = _coerce(discriminators, Discriminator)
-    containment = _coerce(key_containment, KeyContainment)
-    measures = {m.parent: m for m in _coerce(measurements, SpecializationMeasurement)}
+    discs = read_items(discriminators, Discriminator, "discriminators")
+    containment = read_items(key_containment, KeyContainment, "key_containment")
+    measured = read_items(measurements, SpecializationMeasurement, "measurements")
+    measures = {m.parent: m for m in measured}
 
-    schema = load_schema(bundle)
-    keyed = _keyed_children(containment, 0.9)
-    disc_groups, discriminator_fields = _discriminator_groups(schema, discs, keyed)
+    referred = {name for item in containment for name in (item.child, item.parent)}
+    for disc in discs:
+        referred.update(disc.entities.values(), [disc.parent_entity or ""])
+    schema = load_schema(bundle, frozenset(referred))
+    keyed = _keyed_children(schema, containment, 0.9)
+    disc_groups, tags = _discriminator_groups(schema, discs, keyed)
     explicit = _merge_explicit(_resolve_nesting(disc_groups + _shared_key_groups(keyed)))
 
     # Normalize the layout first, *then* measure boilerplate against it — measuring on the
     # raw bundle gives a different answer per encoding and breaks layout invariance.
-    normalized = _normalized_view(schema, explicit, discriminator_fields)
+    normalized = _normalized_view(schema, explicit, tags)
     boilerplate = boilerplate_properties(normalized, options)
     # Boilerplate is NOT removed here. In a schema that is mostly one taxonomy, the shared
     # property core sits on every entity and is indistinguishable from audit columns by
@@ -411,6 +417,7 @@ def _assemble(
     namer: Namer | None,
 ) -> TaxonomyResult:
     targets = relationship_targets(schema)
+    audit = audit_names(options)
     taken = set(schema.names())
     named: list[tuple[_Group, str]] = []
 
@@ -426,7 +433,11 @@ def _assemble(
             for other, _ in named:
                 if group.extent < other.extent:
                     parent_intent = other.intent or parent_intent
-            extra = schema.sort_properties(set(group.intent) - set(parent_intent))
+            # ``createdAt`` would tell a reader nothing, so it names a class only as a last resort.
+            extra = sorted(
+                set(group.intent) - set(parent_intent),
+                key=lambda p: (normalize_field(p) in audit, p in boilerplate, p),
+            )
             candidate = distinguishing_name(head, extra)
         if namer is not None:
             proposed = namer(members, schema.sort_properties(group.intent), {"headNoun": head})
@@ -521,7 +532,7 @@ def _assemble(
             ]
 
         disjoint, complete, uncovered = _constraints(group, measures)
-        confidence, evidence = _score(group, members, targets, boilerplate, schema)
+        confidence, evidence = _score(group, members, targets, options)
         evidence["suppressedBoilerplate"] = sorted(full_intent & boilerplate - shared_set)
         if low_contrast:
             # Every shared property looked like boilerplate, so nothing could be suppressed.
@@ -588,14 +599,12 @@ def _score(
     group: _Group,
     members: list[str],
     targets: dict[str, set[str]],
-    boilerplate: frozenset[str],
-    schema: Schema,
+    options: TaxonomyOptions,
 ) -> tuple[float, dict[str, Any]]:
     confidence = _MECHANISM_CONFIDENCE.get(group.mechanism, 0.5)
     evidence: dict[str, Any] = dict(group.evidence or {})
-    evidence["suppressedBoilerplate"] = sorted(boilerplate)
 
-    head = head_noun(members)
+    head = head_noun(members, min_len=options.min_head_noun_len)
     if head:
         evidence["headNoun"] = head
         confidence += 0.15

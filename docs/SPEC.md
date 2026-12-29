@@ -70,6 +70,28 @@ The library must tolerate either analyzer's dialect of the mapping styles
 (`COLLECTION` / `LABEL` / `DEDICATED_COLLECTION` / `GENERIC_WITH_TYPE` / `FOREIGN_KEY` /
 `JOIN_TABLE`) without interpreting them beyond copying them into `realizations`.
 
+**Input that cannot be used is an error, never an omission.** A discriminator dropped for a
+misspelled key gives a smaller taxonomy that looks finished. `discover_abstractions` raises
+`TypeError`, naming the item, when:
+
+- a discriminator, key containment or measurement has an unknown or missing field, or one of the
+  wrong type;
+- the bundle, or one of the containers above, is not the dict or list it should be.
+
+What is absent or `None` is empty, not wrong. Entries of `entities[]` without a name are skipped.
+
+Three cases are legitimate and do not raise:
+
+- **An input names an entity that the bundle does not have.** ASA sets shard families aside but
+  still maps their discriminator values. The entity is not a member, and its value is listed in
+  `evidence.unmatchedDiscriminatorValues`.
+- **An entity name occurs twice.** ASA emits this when a type value and a collection have the same
+  name. The entity then has only the properties both have, because a shared property is a promise
+  about every record. The order does not matter.
+- **An entity is `abstract: true`, has no physical mapping, and no other input names it.** It is a
+  conclusion, usually of an earlier run whose proposals were merged, and is not used as evidence.
+  Discovery on a merged bundle therefore gives the same answer as on the original.
+
 ---
 
 ## 3. The requirement: one taxonomy, four physical encodings
@@ -139,6 +161,10 @@ values `customer` and `product` says what a comment is about; `Customer` and `Pr
 kinds of comment. The container is read from `collectionName`, `tableName` or `table`. An entity
 whose mapping gives none cannot be ruled out, so its name decides. A mapping the caller supplies
 in `Discriminator.entities` is taken as given.
+
+**The discriminator's field is left out of the comparison, but only where it discriminates**: in
+entities stored in the container or keyed on the parent, in the parent, and in the members. A
+`status` that tags the rows of one table is an ordinary property of another.
 
 Both analyzers already enumerate discriminator values — ASA in
 `type_detection.py::_type_values_for_field`, RSA when classifying single-table inheritance.
@@ -262,6 +288,10 @@ Two jobs the deterministic layer genuinely cannot do:
    `{Insurance}` is a meaningful `FinancialAccount` split and not an artifact of which
    differentia happen to co-occur.
 
+Without a namer, a concept whose head noun is missing or taken gets a placeholder that names one
+property, `AccountByRoutingNumber`. It is the alphabetically first one that a class above does not
+have. Boilerplate is used only if there is nothing better, and names in `audit_columns` last of all.
+
 The library defines the prompt contract and the result shape; it does **not** ship a provider.
 Callers inject a `Namer` callable, so ASA and RSA each reuse their own provider stack,
 redaction, and confidence gating. Results are tagged `source: "llm"` per the element-level
@@ -341,7 +371,9 @@ Consequences for this library:
 - Never emit an abstraction without `confidence` and `mechanism` — an unattributed edge cannot
   be arbitrated or overridden.
 - `merge_into(bundle)` must be **additive and reversible**: it may not rewrite or delete
-  existing subclass edges, only add proposals alongside them.
+  existing subclass edges, only add proposals alongside them. Merging the same result twice
+  changes nothing. The merged bundle shares no data with its input or with the result. If the
+  result is truncated (§4.2), it has `conceptualSchema.abstractClassesTruncated: true`.
 - Rejected proposals are the caller's to remember. This library is stateless and must produce
   identical output for identical input regardless of prior curation; suppression of
   previously-rejected proposals is the consumer's responsibility, applied on the way in via
