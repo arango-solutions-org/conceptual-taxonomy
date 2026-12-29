@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Input that cannot be used is now a `TypeError` that names the item.** A discriminator, key
+  containment or measurement with a misspelled or missing field used to be dropped without a word,
+  and a bundle section of the wrong type was read as empty. **Callers that passed such input now
+  get an exception.** So does a plain string for `audit_columns`.
+- **Fixes a merged bundle giving a different answer when analysed again.** The class from the first
+  run became a member of a second one, `…_2`. Abstract entities without a physical mapping are no
+  longer used as evidence, unless another input names them.
+- **Fixes `merge_into` repeating `abstractClasses`** when the same result was merged twice. A
+  truncated result now also sets `conceptualSchema.abstractClassesTruncated`.
+- **The result no longer shares data with the caller's bundle**, nor a merged bundle with the
+  result. Editing one used to change the other.
+- **Fixes a discriminator's field name being ignored in every table.** With a discriminator on
+  `ticket.status`, the `status` that `Invoice` and `Task` share did not count. **Output changes.**
+- **Entities missing from the bundle are no longer members** when a discriminator mapping or key
+  containment names them. Their values are reported as unmatched. **Output changes.**
+- **An entity name that occurs twice has the properties both have.** The last one used to win, so
+  the answer depended on the order. **Output changes.**
+- **Placeholder names no longer come from audit columns or boilerplate** if there is a better
+  property: `ClassByDueDate`, not `ClassByCreatedAt`. **Generated class names change.**
+- `min_head_noun_len` now also applies to `evidence.headNoun` and the confidence it adds.
 - **Fixes unrelated tables being grouped by their audit columns.** `id`, `created_at` and
   `updated_at` on every table were enough shared properties for a class, so a schema grew a false
   root, and any two tables with one more column in common became a class. In larger schemas these

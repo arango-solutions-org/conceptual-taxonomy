@@ -7,6 +7,7 @@ schema coupling.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from dataclasses import field as dc_field
@@ -51,6 +52,11 @@ class TaxonomyOptions:
     #: Most sibling abstractions considered, so a pathological schema cannot explode. The most
     #: general are kept, and ``TaxonomyResult.truncated`` says that some may be missing.
     max_concepts: int = 512
+
+    def __post_init__(self) -> None:
+        # A string is a collection too, of its letters, so this would be accepted and do nothing.
+        if isinstance(self.audit_columns, str):
+            raise TypeError("audit_columns must be a collection of names, not a string")
 
 
 @dataclass
@@ -166,13 +172,18 @@ class TaxonomyResult:
         """Additively merge proposals into a bundle (SPEC §5.1).
 
         Never rewrites or removes an existing entity or subclass edge. Returns a new
-        bundle; the input is not mutated.
+        bundle that shares nothing with the input or with this result. Merging the same
+        result again changes nothing.
         """
-        import copy
+
+        def ensure(holder: dict[str, Any], key: str, empty: Any) -> Any:
+            if holder.get(key) is None:
+                holder[key] = empty
+            return holder[key]
 
         merged = copy.deepcopy(bundle)
-        cs = merged.setdefault("conceptualSchema", {})
-        entities = cs.setdefault("entities", [])
+        cs = ensure(merged, "conceptualSchema", {})
+        entities = ensure(cs, "entities", [])
         existing = {e.get("name") for e in entities if isinstance(e, dict)}
 
         for ac in self.abstract_classes:
@@ -188,14 +199,19 @@ class TaxonomyResult:
                 }
             )
 
-        proposals = cs.setdefault("subClassOfProposals", [])
+        proposals = ensure(cs, "subClassOfProposals", [])
         seen = {(p.get("subClass"), p.get("superClass")) for p in proposals if isinstance(p, dict)}
         for edge in self.subclass_edges:
             if (edge.sub_class, edge.super_class) in seen:
                 continue
             proposals.append(edge.to_json())
 
-        cs.setdefault("abstractClasses", []).extend(a.to_json() for a in self.abstract_classes)
+        classes = ensure(cs, "abstractClasses", [])
+        new = [a.to_json() for a in self.abstract_classes]
+        # Copied in one go, so what several classes have in common is copied once.
+        classes.extend(copy.deepcopy([ac for ac in new if ac not in classes]))
+        if self.truncated:
+            cs["abstractClassesTruncated"] = True
         return merged
 
 

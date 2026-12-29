@@ -6,9 +6,11 @@ shorthand where ``properties`` is a list of names rather than PropertyDef dicts.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any
 
+from .inputs import section
 from .types import SYSTEM_FIELDS, TaxonomyOptions
 
 #: Where a physical mapping names its container: ASA's key, RSA's, and the fixtures'.
@@ -17,7 +19,7 @@ CONTAINER_KEYS = ("collectionName", "tableName", "table")
 
 @dataclass
 class Schema:
-    """Entities with their property-name sets, plus the physical mapping verbatim."""
+    """Entities with their property-name sets, plus a copy of the physical mapping."""
 
     entity_properties: dict[str, frozenset[str]] = field(default_factory=dict)
     #: Property order as first observed, so output ordering is stable and readable.
@@ -45,9 +47,7 @@ class Schema:
         return sorted(props)
 
 
-def _property_names(raw: Any) -> list[str]:
-    if not isinstance(raw, list):
-        return []
+def _property_names(raw: list[Any]) -> list[str]:
     names: list[str] = []
     for item in raw:
         if isinstance(item, str):
@@ -57,30 +57,43 @@ def _property_names(raw: Any) -> list[str]:
     return names
 
 
-def load_schema(bundle: dict[str, Any]) -> Schema:
-    cs = bundle.get("conceptualSchema") or {}
-    pm = bundle.get("physicalMapping") or {}
+def load_schema(bundle: dict[str, Any], named: frozenset[str] = frozenset()) -> Schema:
+    """Read a bundle. ``named`` holds the entities the caller's other inputs refer to."""
+    if not isinstance(bundle, dict):
+        raise TypeError(f"bundle must be a dict, not {type(bundle).__name__}")
+    cs = section(bundle, "conceptualSchema", dict, "conceptualSchema")
+    pm = section(bundle, "physicalMapping", dict, "physicalMapping")
+    pm_entities = section(pm, "entities", dict, "physicalMapping.entities")
 
     schema = Schema()
+    # A copy, because realizations carry it into the result, which the caller may edit.
+    schema.physical_entities = copy.deepcopy(
+        {k: v for k, v in pm_entities.items() if isinstance(v, dict)}
+    )
+
+    backed = named | schema.physical_entities.keys()
     order = 0
-    raw_entities = cs.get("entities")
-    for entity in raw_entities if isinstance(raw_entities, list) else []:
+    for entity in section(cs, "entities", list, "conceptualSchema.entities"):
         if not isinstance(entity, dict) or not isinstance(entity.get("name"), str):
             continue
         name = entity["name"]
-        props = [p for p in _property_names(entity.get("properties")) if p not in SYSTEM_FIELDS]
+        # An abstract class that nothing stores is a conclusion, usually of an earlier run whose
+        # proposals were merged. Counting it as evidence would put it under itself.
+        if entity.get("abstract") is True and name not in backed:
+            continue
+        raw = section(entity, "properties", list, f"properties of entity {name!r}")
+        props = [p for p in _property_names(raw) if p not in SYSTEM_FIELDS]
         for prop in props:
             if prop not in schema.property_order:
                 schema.property_order[prop] = order
                 order += 1
-        schema.entity_properties[name] = frozenset(props)
+        # One name is one entity. If the bundle gives it twice, only what both have is certain to
+        # be on every record, which is what a shared property promises.
+        found = frozenset(props)
+        schema.entity_properties[name] = schema.entity_properties.get(name, found) & found
 
-    raw_rels = cs.get("relationships")
-    schema.relationships = [r for r in (raw_rels or []) if isinstance(r, dict)]
-
-    pm_entities = pm.get("entities")
-    if isinstance(pm_entities, dict):
-        schema.physical_entities = {k: v for k, v in pm_entities.items() if isinstance(v, dict)}
+    raw_rels = section(cs, "relationships", list, "conceptualSchema.relationships")
+    schema.relationships = [r for r in raw_rels if isinstance(r, dict)]
 
     return schema
 
@@ -116,8 +129,12 @@ def audit_properties(boilerplate: frozenset[str], options: TaxonomyOptions) -> f
     entity just as ``created_at`` is, so frequency would discard the evidence for it. And a
     ``version`` that only books and films have is something they share.
     """
-    names = {normalize_field(name) for name in options.audit_columns}
+    names = audit_names(options)
     return frozenset(prop for prop in boilerplate if normalize_field(prop) in names)
+
+
+def audit_names(options: TaxonomyOptions) -> frozenset[str]:
+    return frozenset(normalize_field(name) for name in options.audit_columns)
 
 
 def normalize_field(name: str) -> str:
