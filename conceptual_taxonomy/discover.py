@@ -20,6 +20,7 @@ from . import fca
 from .naming import distinguishing_name, head_noun, split_words, unique_name
 from .normalize import (
     Schema,
+    audit_properties,
     boilerplate_properties,
     load_schema,
     normalize_field,
@@ -365,6 +366,7 @@ def discover_abstractions(
         min_extent=options.min_abstraction_extent,
         min_intent=options.min_abstraction_intent,
         max_concepts=options.max_concepts,
+        uncounted=audit_properties(boilerplate, options),
     )
     candidates = [
         c

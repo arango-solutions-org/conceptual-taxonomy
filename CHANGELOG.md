@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fixes unrelated tables being grouped by their audit columns.** `id`, `created_at` and
+  `updated_at` on every table were enough shared properties for a class, so a schema grew a false
+  root, and any two tables with one more column in common became a class. In larger schemas these
+  used up `max_concepts`. Such columns no longer count when nearly every entity has them.
+  **Output changes:** entities that share fewer than `min_abstraction_intent` other properties are
+  no longer grouped. The names are in `AUDIT_COLUMNS`; `TaxonomyOptions.audit_columns` replaces
+  them.
 - **Fixes different answers from one run to the next.** Once a schema reached `max_concepts`, which
   abstractions were dropped depended on Python's hash seed. They are now chosen in a fixed order,
   the most general first.

@@ -7,13 +7,28 @@ schema coupling.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 from typing import Any
 
 # System fields that are never conceptual properties, regardless of frequency.
 SYSTEM_FIELDS = frozenset({"_key", "_id", "_rev", "_from", "_to"})
+
+#: Names of columns that record how a row is stored or tracked, not what it describes. Compared
+#: without case or separators, so ``created_at`` covers ``createdAt`` and ``CREATED_AT``.
+# fmt: off
+AUDIT_COLUMNS = frozenset({
+    "id", "uuid", "guid", "rowguid", "row_id", "version", "row_version", "etag", "tenant_id",
+    "created", "created_at", "created_on", "created_by", "created_date", "created_time",
+    "create_date", "create_time", "creation_date", "inserted_at",
+    "updated", "updated_at", "updated_on", "updated_by", "updated_date", "updated_time",
+    "update_date", "update_time", "last_update", "last_updated", "last_updated_at",
+    "modified", "modified_at", "modified_on", "modified_by", "modified_date", "modified_time",
+    "last_modified", "last_modified_at", "last_modified_by", "last_modified_date",
+    "deleted", "deleted_at", "deleted_on", "deleted_by", "is_deleted",
+})
+# fmt: on
 
 
 @dataclass(frozen=True)
@@ -27,6 +42,9 @@ class TaxonomyOptions:
     #: Calibrated high on purpose — a property on two thirds of entities is a genuine
     #: shared property, not noise. See ``docs/SPEC.md`` §4.2.
     boilerplate_fraction: float = 0.9
+    #: Boilerplate with one of these names does not count towards ``min_abstraction_intent``.
+    #: Extend it with ``AUDIT_COLUMNS | {"etl_batch"}``.
+    audit_columns: Collection[str] = AUDIT_COLUMNS
     #: Minimum length of a shared head noun (``Account``) for it to name a concept.
     min_head_noun_len: int = 3
     max_depth: int = 6

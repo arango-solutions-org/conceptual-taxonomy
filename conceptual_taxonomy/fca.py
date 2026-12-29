@@ -54,8 +54,12 @@ def search(
     min_extent: int,
     min_intent: int,
     max_concepts: int,
+    uncounted: frozenset[str] = frozenset(),
 ) -> tuple[list[Concept], bool]:
-    """``concepts``, and whether the cap was exceeded, so that some may be missing."""
+    """``concepts``, and whether the cap was exceeded, so that some may be missing.
+
+    Properties in ``uncounted`` stay in the intents but do not help to reach ``min_intent``.
+    """
     max_concepts = max(max_concepts, 0)
     # A concept needs this many entities to count towards the cap.
     shared_by = min(min_extent, 2)
@@ -70,6 +74,8 @@ def search(
     carriers = [carried_by[prop] for prop in properties]
     bit = {prop: 1 << i for i, prop in enumerate(properties)}
     intents = {name: sum(bit[p] for p in objects[name] if p in bit) for name in names}
+
+    counted = sum(bit[p] for p in properties if p not in uncounted)
 
     everyone = (1 << len(names)) - 1
     # Who carries each combination of eight neighbouring properties, so that an extent takes
@@ -93,7 +99,7 @@ def search(
         intent, extent = item
         return -extent.bit_count(), -intent.bit_count(), extent
 
-    entities = {i for i in intents.values() if i and i.bit_count() >= min_intent}
+    entities = {i for i in intents.values() if i and (i & counted).bit_count() >= min_intent}
     seen = set(entities)
     frontier = entities
     # An entity's own property set is a concept only if another entity has all of it too.
@@ -105,7 +111,7 @@ def search(
             shared
             for intent in frontier
             for entity in entities
-            if (shared := intent & entity).bit_count() >= min_intent
+            if ((shared := intent & entity) & counted).bit_count() >= min_intent
         } - seen
         seen |= frontier
         found.update((intent, extent_of(intent)) for intent in frontier)

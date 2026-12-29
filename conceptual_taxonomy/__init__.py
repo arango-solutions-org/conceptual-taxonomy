@@ -11,6 +11,7 @@ See ``docs/SPEC.md`` for the contract and ``fixtures/`` for the worked example.
 from .discover import discover_abstractions
 from .fca import Concept, concepts
 from .types import (
+    AUDIT_COLUMNS,
     AbstractClass,
     Discriminator,
     KeyContainment,
@@ -21,6 +22,7 @@ from .types import (
 )
 
 __all__ = [
+    "AUDIT_COLUMNS",
     "AbstractClass",
     "Concept",
     "Discriminator",
