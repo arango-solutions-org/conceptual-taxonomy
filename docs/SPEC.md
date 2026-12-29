@@ -179,6 +179,16 @@ Without down-weighting, every entity joins one enormous spurious concept. Weight
 property by inverse entity frequency and drop those above
 `ABSTRACTION_BOILERPLATE_FRACTION` (default 0.6) from the intent.
 
+**Audit columns do not count towards `MIN_ABSTRACTION_INTENT`.** With `id`, `created_at` and
+`updated_at` on every entity, the floor of three was met before two entities shared anything real:
+unrelated tables got a common parent, and one coincidental column made any pair a class. A
+property is left out of the count when it is boilerplate by frequency **and** its name is in
+`audit_columns`. Both tests are needed. Frequency alone would discard `balance` in a schema that is
+only accounts, and a `version` that only books and films have is something they share. Names are
+compared without case or separators. The rule applies to concepts, not to existing parents.
+
+Audit columns whose names are not in the list still count. A caller can extend the list.
+
 **Corroborating signals** raise concept confidence and are reported as `evidence`:
 
 - **Name morphology** — a shared head noun (`MortgageAccount`, `CheckingAccount` →
@@ -429,7 +439,8 @@ result.merge_into(bundle)  # additive; never mutates existing entities' semantic
 ```
 
 `TaxonomyOptions`: `min_abstraction_extent`, `min_abstraction_intent`,
-`boilerplate_fraction`, `min_head_noun_len`, `max_depth`, `max_concepts`.
+`boilerplate_fraction`, `min_head_noun_len`, `max_depth`, `max_concepts`,
+`audit_columns`.
 
 ---
 

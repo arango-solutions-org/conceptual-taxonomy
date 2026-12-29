@@ -109,6 +109,17 @@ def boilerplate_properties(
     return frozenset(p for p, c in counts.items() if (c / total) > options.boilerplate_fraction)
 
 
+def audit_properties(boilerplate: frozenset[str], options: TaxonomyOptions) -> frozenset[str]:
+    """The boilerplate that is known by name to say nothing about what an entity is.
+
+    Neither test is enough alone. In a schema that is one taxonomy, ``balance`` is on every
+    entity just as ``created_at`` is, so frequency would discard the evidence for it. And a
+    ``version`` that only books and films have is something they share.
+    """
+    names = {normalize_field(name) for name in options.audit_columns}
+    return frozenset(prop for prop in boilerplate if normalize_field(prop) in names)
+
+
 def normalize_field(name: str) -> str:
     """``account_type`` and ``accountType`` are the same field wearing different clothes."""
     return "".join(ch for ch in name.lower() if ch.isalnum())

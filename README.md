@@ -104,6 +104,10 @@ unsatisfiable ontologies.
 - **A class needs at least 3 shared properties** (`min_abstraction_intent`). Four entities
   sharing only `{id, balance}` will not produce a parent — the evidence is too thin to
   separate a real abstraction from "these happen to be tables."
+- **Audit columns are recognised by name.** `id`, `created_at`, `updated_by` and similar do not
+  count towards those three when nearly every entity has them. Your own names can be added, or
+  unrelated tables may be grouped by them:
+  `TaxonomyOptions(audit_columns=AUDIT_COLUMNS | {"etl_batch", "row_hash"})`.
 - **Synthesized intermediate classes cannot be named deterministically.** When every subtype
   ends in `Account`, morphology yields `Account` for the middle layer too, so it gets the
   placeholder `AccountByRoutingNumber`. Structure is right; supply a `namer` (mechanism 4.4)
