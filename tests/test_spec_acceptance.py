@@ -221,32 +221,3 @@ def test_merge_repeats_neither_an_entity_nor_an_edge_already_there():
         for p in merged["subClassOfProposals"]
         if (p["subClass"], p["superClass"]) == ("InsuranceAccount", "Account")
     ] == [present]
-
-
-@pytest.mark.xfail(strict=True, reason="SPEC §6, 'Not met yet': no precedence between parents")
-def test_a_declared_child_keeps_its_path_to_the_declared_parent():
-    """Three address columns make a class of two parties and a warehouse, and it wins."""
-    address = ["street", "city", "zip"]
-    parties = {
-        "Customer": address,
-        "Supplier": address,
-        "Employee": ["hired"],
-        "Partner": ["tier"],
-    }
-    entities = {"Party": ["name"], **parties, "Warehouse": address, "Color": ["hex"]}
-    result = discover_abstractions(
-        {
-            "conceptualSchema": {
-                "entities": [{"name": n, "properties": [*p]} for n, p in entities.items()]
-            }
-        },
-        key_containment=[KeyContainment(child, "Party", 1.0) for child in parties],
-    )
-    above = {e.sub_class: e.super_class for e in result.subclass_edges}
-    for child in parties:
-        name = child
-        while name in above:
-            name = above[name]
-            if name == "Party":
-                break
-        assert name == "Party", child

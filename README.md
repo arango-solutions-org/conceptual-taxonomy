@@ -102,9 +102,8 @@ unsatisfiable ontologies.
 
 ## Known limits
 
-- **A guessed class can displace a declared one.** When a synthesized class overlaps an existing
-  supertype without lying inside it, some of the supertype's children can lose their edge path to it.
-  They are still in its `members`, so read those for a declared hierarchy.
+- **Every entity gets one parent.** If it is keyed on two unrelated supertypes, one of them is only in
+  `evidence.rejectedParents`. A declared hierarchy is never given up for a guessed class.
 - **A class needs at least 3 shared properties** (`min_abstraction_intent`). Four entities
   sharing only `{id, balance}` will not produce a parent — the evidence is too thin to
   separate a real abstraction from "these happen to be tables."

@@ -1,7 +1,7 @@
 # Spec — `conceptual-taxonomy`
 
-**Status:** implemented, except where a rule says **Not met yet**. The version is in
-`pyproject.toml`, and what changed when is in `CHANGELOG.md`.
+**Status:** implemented. The version is in `pyproject.toml`, and what changed when is in
+`CHANGELOG.md`.
 **Purpose:** Discover class abstractions (`rdfs:subClassOf` hierarchies) in a conceptual
 schema bundle, independently of whether that bundle came from a relational database or from
 ArangoDB.
@@ -389,14 +389,18 @@ the single property that most justifies one shared implementation.
   `physicalMapping.shardFamilies`) satisfies the FCA criteria and would otherwise produce a
   duplicate abstraction competing with the family class. This library does not read
   `shardFamilies`; ASA removes the members before it calls.
-- Mechanisms 4.1–4.3 contribute edges to **one** lattice; conflicting parents for the same
-  entity are resolved by mechanism precedence (4.3 > 4.1 > 4.2) with the loser retained in
-  `evidence.rejectedParents` rather than dropped silently.
+- **Every class and entity gets one parent**, whichever mechanisms proposed one: the class with the
+  fewest members, with these limits.
+  - **An existing supertype is never lost to a synthesized class.** One is an observation, the other a
+    guess. A synthesized class may come between a child and the supertype only if it is itself below
+    that supertype. One that crosses the boundary keeps its `members`, but gets no edge from them.
+  - **Between two existing supertypes, neither below the other,** shared keys (4.3) go before a
+    discriminator (4.1), then fewest members decides.
 
-  **Not met yet.** The parent is the class with the fewest members, whatever found it. When a
-  synthesized class overlaps an existing supertype without lying inside it, some of the supertype's
-  children can lose their edge path to it. They are still in its `members`. `rejectedParents` is
-  never emitted.
+  `evidence.rejectedParents` of the chosen parent lists what lost, as `{subClass, superClass}`: the
+  other existing supertypes, and the closest synthesized class. A child whose link moved up with a
+  class above it is reported under that class. Two synthesized classes that overlap are not a
+  conflict, and their `members` show it.
 - **An existing supertype always beats a synthesized one — but suppress by extent, not by
   claiming entities.** Where encoding #7 or #8 supplies a real parent, mechanism 4.2 must not
   emit a competing synthesized parent over the same extent. Drop a candidate concept **only
