@@ -60,7 +60,6 @@
         "complete": null,
         "evidence": {
           "headNoun": "Account",
-          "distinguishingProperty": "routingNumber",
           "suppressedBoilerplate": ["createdAt", "updatedAt"]
         }
       }

@@ -2,8 +2,8 @@
 
 Paradigm-neutral by construction: the input is a ``{conceptualSchema, physicalMapping}``
 bundle from either ``arango-schema-analyzer`` or ``relational-schema-analyzer``, and the
-output is a set of *proposals* — abstract classes and subclass edges, each carrying its
-mechanism, confidence, and evidence.
+output is a set of *proposals*: abstract classes and subclass edges with their mechanism and
+confidence, and for a class the evidence.
 
 See ``docs/SPEC.md`` for the contract and ``fixtures/`` for the worked example.
 """

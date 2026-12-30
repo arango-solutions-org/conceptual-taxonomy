@@ -22,16 +22,11 @@ class Schema:
     """Entities with their property-name sets, plus a copy of the physical mapping."""
 
     entity_properties: dict[str, frozenset[str]] = field(default_factory=dict)
-    #: Property order as first observed, so output ordering is stable and readable.
-    property_order: dict[str, int] = field(default_factory=dict)
     relationships: list[dict[str, Any]] = field(default_factory=list)
     physical_entities: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def names(self) -> list[str]:
         return sorted(self.entity_properties)
-
-    def props(self, entity: str) -> frozenset[str]:
-        return self.entity_properties.get(entity, frozenset())
 
     def container(self, entity: str) -> str | None:
         """The table or collection that stores ``entity``, if the bundle says."""
@@ -72,7 +67,6 @@ def load_schema(bundle: dict[str, Any], named: frozenset[str] = frozenset()) -> 
     )
 
     backed = named | schema.physical_entities.keys()
-    order = 0
     for entity in section(cs, "entities", list, "conceptualSchema.entities"):
         if not isinstance(entity, dict) or not isinstance(entity.get("name"), str):
             continue
@@ -83,10 +77,6 @@ def load_schema(bundle: dict[str, Any], named: frozenset[str] = frozenset()) -> 
             continue
         raw = section(entity, "properties", list, f"properties of entity {name!r}")
         props = [p for p in _property_names(raw) if p not in SYSTEM_FIELDS]
-        for prop in props:
-            if prop not in schema.property_order:
-                schema.property_order[prop] = order
-                order += 1
         # One name is one entity. If the bundle gives it twice, only what both have is certain to
         # be on every record, which is what a shared property promises.
         found = frozenset(props)

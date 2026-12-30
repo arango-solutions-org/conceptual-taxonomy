@@ -3,6 +3,9 @@
 One page. Everything else (`SPEC.md`, the ASA PRD patch, the RSA addendum) is detail behind
 these steps.
 
+**This is the original plan, kept as a record.** Track A is finished and on PyPI, and both analyzers
+use the library (B4, C3). The state of the other steps is not tracked here.
+
 ---
 
 ## The picture
@@ -42,19 +45,19 @@ through Track A.
 
 ---
 
-## Track A — `conceptual-taxonomy` ✅ **done (v0.1.0.dev0)**
+## Track A — `conceptual-taxonomy` ✅ **done**
 
 | | Step | Status |
 |---|---|---|
-| A1 | `git init`; package name | ✅ `conceptual-taxonomy` (renameable before first publish) |
+| A1 | `git init`; package name | ✅ `conceptual-taxonomy` |
 | A2 | Mechanisms 4.1 (discriminator) + 4.3 (shared-key) | ✅ |
 | A3 | Mechanism 4.2 (formal concept analysis + boilerplate suppression) | ✅ |
 | A4 | Constraint derivation 4.3.1 (disjoint / complete) | ✅ |
 | A5 | LLM naming hook 4.4 — interface only, no provider | ✅ |
 
-55 tests green, ruff and mypy clean. All eight encodings produce an identical conceptual
-answer — same classes, edges, `sharedProperties`, and `partialProperties` — differing only in
-`realizations`, `synthesized`, and the constraints only #7/#8 can measure.
+All eight encodings produce an identical conceptual
+answer — same classes, edges, `sharedProperties`, and `partialProperties` — differing only
+in the fields `SPEC.md` §3 allows.
 
 Two more layout leaks surfaced during implementation and are fixed (boilerplate measured on
 the raw bundle rather than the normalized view; placeholder names derived from whatever the
@@ -63,10 +66,6 @@ parent stored locally). Both are written up in `fixtures/README.md`.
 **Known limit:** `FinancialAccount` is not deterministically nameable — all four subtypes end
 in `Account`, so the middle layer gets the placeholder `AccountByRoutingNumber` until a namer
 is supplied. Structure is right; the name needs mechanism 4.4.
-
-**Next decision here:** whether to publish to PyPI now so B4 and C3 can pin a version, or let
-them depend on a path/git ref until the API settles. Recommend the latter — the API is one
-function and will move.
 
 ---
 

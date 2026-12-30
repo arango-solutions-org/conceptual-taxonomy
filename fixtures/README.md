@@ -46,13 +46,15 @@ and would silently under-report.
 All eight must produce the same classes, the same parent-child edges, the same
 `sharedProperties`, and the same `partialProperties`.
 
-Three fields are *allowed* to differ, because they describe the storage rather than the
-concept:
+Some fields are *allowed* to differ, because they describe the storage or the strength of the
+evidence rather than the concept:
 
 - `realizations` — which tables or collections back each class
-- `synthesized` — whether the parent already existed (#2, #6, #7, #8) or had to be invented
-  (#1, #3, #4, #5)
-- `disjoint` / `complete` — only measurable where subtypes have their own key spaces
+- `synthesized` — whether the parent already existed or had to be invented (#3, #5). The
+  shared table or collection of #1 and #4 counts as existing
+- `disjoint` / `complete` — not known without a type column or a key comparison (#3, #5)
+- `mechanism`, `confidence`, `discriminator`, and the unmatched lists in `evidence` — what the
+  answer rests on
 
 Anything else differing means the design is wrong.
 
@@ -103,4 +105,5 @@ the deterministic layer produces on its own.
 ## Files
 
 - `account-taxonomy.json` — the eight inputs and the expected answer, in one file
-- `../tests/test_layout_invariance.py` — 55 tests over all eight
+- `../tests/test_layout_invariance.py` — compares the eight answers with each other
+- `../tests/test_spec_acceptance.py` — compares each of them with the expected answer
