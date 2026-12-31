@@ -1,0 +1,12 @@
+# The workflows pin actions to a commit, which never changes by itself.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown: # time for a bad release to be noticed
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

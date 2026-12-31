@@ -1,7 +1,10 @@
 name: Release
 
 # A pushed tag vX.Y.Z publishes that version to PyPI with trusted publishing
-# (no stored token). One-time setup on PyPI: docs/RELEASING.md.
+# (no stored token). One-time setup on PyPI and GitHub: docs/RELEASING.md.
+#
+# Actions are pinned to a commit, because a tag can be moved to other code and this workflow may
+# publish. Dependabot proposes the updates.
 
 on:
   push:
@@ -16,10 +19,21 @@ jobs:
     if: github.repository == 'arango-solutions-org/conceptual-taxonomy'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the next step needs the history of master
+          persist-credentials: false
+
+      - name: Verify the tagged commit is on master
+        # Nothing is published that was not merged first.
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::$GITHUB_REF_NAME is on a commit that is not on master. Merge it, then tag that."
+            exit 1
+          fi
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -54,7 +68,7 @@ jobs:
           python -m twine check --strict dist/*
 
       - name: Upload artifacts for the publish job
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist/
@@ -68,10 +82,10 @@ jobs:
       id-token: write # trusted publishing; no secret involved
     steps:
       - name: Download built artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist/
 
       - name: Publish
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

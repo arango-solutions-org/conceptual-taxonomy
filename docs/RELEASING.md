@@ -12,8 +12,11 @@ repository or on a laptop, and a version cannot reach PyPI without its source be
 3. Commit and merge to `master`.
 4. Tag that commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-The workflow refuses a tag that does not match the version in `pyproject.toml`, or two version
-numbers that disagree, since a PyPI version cannot be replaced once uploaded.
+5. Approve the `pypi` deployment on the workflow run, if the environment asks for it (see below).
+
+The workflow refuses a tag on a commit that is not on `master`, a tag that does not match the version
+in `pyproject.toml`, or two version numbers that disagree, since a PyPI version cannot be replaced
+once uploaded.
 
 ## One-time setup on PyPI
 
@@ -30,6 +33,17 @@ exists already, so add it at pypi.org under the project's own settings: Your pro
 
 Until that is done, the workflow's last step fails with `invalid-publisher` and nothing is
 published.
+
+## One-time setup on GitHub
+
+The workflow runs as it is in the tagged commit, so its checks catch mistakes, not someone who
+changes them. These two settings are outside the commit:
+
+- **Environment.** Settings, Environments, `pypi`: add yourself or a small team under *Required
+  reviewers*, and under *Deployment branches and tags* allow only the tag pattern `v*`. Nothing is
+  then published without an approval.
+- **Tags.** Settings, Rules, Rulesets, new tag ruleset for `v*`: restrict creations, updates and
+  deletions, with repository admins allowed to bypass.
 
 ## Fallback: from a laptop
 
