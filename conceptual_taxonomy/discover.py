@@ -451,39 +451,16 @@ def _assemble(
     classes: list[AbstractClass] = []
     edges: list[SubClassEdge] = []
 
-    def closest(holders: list[tuple[_Group, str]]) -> tuple[_Group, str] | None:
-        """The most specific class: fewest members, then furthest down."""
-        return min(holders, key=lambda h: (len(h[0].extent), -h[0].depth), default=None)
-
-    for group, name in named:
-        parent = closest(
-            [
-                (g, n)
-                for g, n in named
-                if group.extent < g.extent or (group.extent == g.extent and g.depth < group.depth)
-            ]
+    placed, rejected = _place(named, sorted(analysable))
+    for child, (parent, mechanism) in placed.items():
+        edges.append(
+            SubClassEdge(
+                sub_class=child,
+                super_class=parent,
+                mechanism=mechanism,
+                confidence=_MECHANISM_CONFIDENCE.get(mechanism, 0.5),
+            )
         )
-        if parent is not None:
-            edges.append(
-                SubClassEdge(
-                    sub_class=name,
-                    super_class=parent[1],
-                    mechanism=group.mechanism,
-                    confidence=_MECHANISM_CONFIDENCE.get(group.mechanism, 0.5),
-                )
-            )
-
-    for entity in sorted(analysable):
-        holder = closest([(g, n) for g, n in named if entity in g.extent])
-        if holder is not None:
-            edges.append(
-                SubClassEdge(
-                    sub_class=entity,
-                    super_class=holder[1],
-                    mechanism=holder[0].mechanism,
-                    confidence=_MECHANISM_CONFIDENCE.get(holder[0].mechanism, 0.5),
-                )
-            )
 
     for group, name in named:
         direct = sorted(
@@ -534,6 +511,8 @@ def _assemble(
         disjoint, complete, uncovered = _constraints(group, measures)
         confidence, evidence = _score(group, members, targets, options)
         evidence["suppressedBoilerplate"] = sorted(full_intent & boilerplate - shared_set)
+        if name in rejected:
+            evidence["rejectedParents"] = rejected[name]
         if low_contrast:
             # Every shared property looked like boilerplate, so nothing could be suppressed.
             # The abstraction is still proposed; the consumer should know the schema gave no
@@ -568,6 +547,64 @@ def _assemble(
         subclass_edges=edges,
         suppressed_boilerplate=sorted(boilerplate),
     )
+
+
+def _place(
+    named: list[tuple[_Group, str]], leaves: list[str]
+) -> tuple[dict[str, tuple[str, str]], dict[str, list[dict[str, str]]]]:
+    """One parent for every class and entity (SPEC §6).
+
+    Returns ``child: (parent, mechanism)``, and for each parent the ones it was preferred to.
+
+    A declared parent is an observation, so it is never lost to a synthesized class, which is a
+    guess. The guess may still come between the two, but only if it is itself below that parent.
+    Between two declared parents, neither under the other, shared keys go before a discriminator.
+    """
+    group_of = {name: group for group, name in named}
+    position = {name: i for i, (_, name) in enumerate(named)}
+    above: dict[str, frozenset[str]] = {}
+    placed: dict[str, tuple[str, str]] = {}
+    rejected: dict[str, list[dict[str, str]]] = {}
+
+    def inside(lower: _Group, upper: _Group) -> bool:
+        return lower.extent < upper.extent or (
+            lower.extent == upper.extent and upper.depth < lower.depth
+        )
+
+    def size(name: str) -> tuple[int, int, int]:
+        """The most specific class first: fewest members, then furthest down."""
+        return len(group_of[name].extent), -group_of[name].depth, position[name]
+
+    def place(child: str, holders: list[str], mechanism: str | None = None) -> None:
+        above[child] = frozenset()
+        if not holders:
+            return
+        declared = [h for h in holders if group_of[h].mechanism != "sibling_abstraction"]
+        nearest = [
+            d for d in declared if not any(inside(group_of[o], group_of[d]) for o in declared)
+        ]
+        allowed = holders
+        if nearest:
+            kept = min(nearest, key=lambda n: (group_of[n].mechanism == "discriminator", size(n)))
+            allowed = [h for h in holders if h == kept or kept in above[h]]
+        parent = min(allowed, key=size)
+        placed[child] = parent, mechanism or group_of[parent].mechanism
+        above[child] = above[parent] | {parent}
+
+        # Only the closest guess, which loses to nothing but a declared parent. That guesses
+        # overlap each other is common, and their members already show it.
+        guesses = [h for h in holders if h not in declared]
+        lost = nearest + ([min(guesses, key=size)] if guesses else [])
+        for loser in lost:
+            if loser not in above[child]:
+                rejected.setdefault(parent, []).append({"subClass": child, "superClass": loser})
+
+    # ``named`` has the largest classes first, so a class is placed after all that contain it.
+    for group, name in named:
+        place(name, [n for g, n in named if inside(group, g)], group.mechanism)
+    for entity in leaves:
+        place(entity, [n for g, n in named if entity in g.extent])
+    return placed, rejected
 
 
 def _constraints(

@@ -124,7 +124,6 @@ no longer matches. `README.md` matters most, because it is also the PyPI page. T
 docstrings, `docs/SPEC.md`, `fixtures/README.md`, and the latest part of `CHANGELOG.md`.
 Released changelog entries are history: do not rewrite them. **Leads:**
 
-- every "Not met yet" in the SPEC: whether it is still true;
 - the defaults and result types named in SPEC §4 and §8, and in the README;
 - the workflow that `scripts/publish.sh` calls the recommended release path;
 - counts of tests or encodings written into prose.
@@ -156,8 +155,7 @@ agree.
 
 `docs/SPEC.md` is the contract, and two other libraries build against it. Judge it as one:
 
-- **Spec to code.** Every rule is implemented, or marked **Not met yet**. **Lead:** precedence
-  between overlapping parents, and `evidence.rejectedParents` (§6).
+- **Spec to code.** Every rule is implemented, or marked as not implemented.
 - **Code to spec.** Behaviour a consumer relies on is stated there: `evidence.lowContrast`,
   `max_concepts`, the `subClassOfProposals` key.
 - **Spec to test.** Walk the ten acceptance criteria in §9 and name the test for each, or

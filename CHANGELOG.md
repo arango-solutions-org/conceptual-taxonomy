@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Fixes a guessed class taking children away from a declared parent.** The parent used to be the
+  class with the fewest members, so `Customer`, keyed on `Party`, had no path to `Party` once it
+  shared three address columns with `Warehouse`. A declared parent now always wins, and shared keys go
+  before a discriminator. What loses is listed in the new `evidence.rejectedParents`. **Output
+  changes:** `subClassOf` edges and `subClasses`, where a declared hierarchy overlaps other classes.
+  A class whose members all have declared parents elsewhere can be left with no `subClasses`.
 - **Input that cannot be used is now a `TypeError` that names the item.** A discriminator, key
   containment or measurement with a misspelled or missing field used to be dropped without a word,
   and a bundle section of the wrong type was read as empty. **Callers that passed such input now
@@ -24,8 +30,7 @@
 - `min_head_noun_len` now also applies to `evidence.headNoun` and the confidence it adds.
 - **Removes `TaxonomyOptions.max_depth`**, which nothing ever read. Passing it is now a `TypeError`.
 - The spec no longer promises what was never built: a shared-vocabulary signal, `source: "llm"`,
-  evidence on edges, and skipping shard families, which is the caller's job. It marks precedence
-  between overlapping parents as not met yet.
+  evidence on edges, and skipping shard families, which is the caller's job.
 - **Fixes unrelated tables being grouped by their audit columns.** `id`, `created_at` and
   `updated_at` on every table were enough shared properties for a class, so a schema grew a false
   root, and any two tables with one more column in common became a class. In larger schemas these
